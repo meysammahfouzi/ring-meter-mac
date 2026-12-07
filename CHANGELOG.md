@@ -1,0 +1,10 @@
+# Changelog
+
+Hand-written, grouped under **Feature** / **Bug fix** / **Improvement**. Newest first.
+
+## [Unreleased]
+
+### Feature
+
+- Show the CPU and RAM of a remote Linux machine over SSH (#1). Pick it in the right-click menu under **Show** (the `Host` aliases of `~/.ssh/config`). It uses the system `ssh` with your own keys and agent over one shared connection, and shows a status (connecting, offline, auth failed, timed out) instead of stale numbers.
+

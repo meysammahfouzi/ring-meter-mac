@@ -1,0 +1,21 @@
+# CLAUDE.md
+
+Generic workflow rules (git, "pr", versioning, changelog, testing) come from the global `~/.claude/CLAUDE.md`. This file keeps only what is specific to this project.
+
+
+## Stack
+
+- Swift 5.9 Swift Package, SwiftUI + AppKit, macOS 13+. No external dependencies. Built into an app bundle by `build.sh`.
+
+## Commands
+
+- Checks before a PR: swift build -c release (no test suite yet)
+
+## Release
+
+Used by the global `pr` skill.
+
+- Version files: build.sh (CFBundleShortVersionString in the Info.plist heredoc)
+- Changelog: `CHANGELOG.md` (hand-written, `## [Unreleased]` on top)
+- Checks: swift build -c release (no test suite yet)
+- Deploy: none: local macOS app, installed with ./build.sh

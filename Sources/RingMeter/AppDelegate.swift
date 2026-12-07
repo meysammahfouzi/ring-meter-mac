@@ -151,6 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let sampler = SystemSampler()
     private let settings = AppSettings.shared
     private let monitor = ProcessMonitor()
+    private let remote = RemoteSampler()
     private var panel: FloatingPanel?
     private var cancellables = Set<AnyCancellable>()
 
@@ -168,6 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .environmentObject(sampler)
                 .environmentObject(settings)
                 .environmentObject(monitor)
+                .environmentObject(remote)
         )
         hosting.sizingOptions = []   // the window decides the size, not the SwiftUI content
         panel.install(content: hosting)
@@ -196,6 +198,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak panel] open in panel?.setTray(open) }
             .store(in: &cancellables)
 
+        // Read a remote machine instead of this Mac whenever one is chosen. The list of
+        // top apps is about this Mac, so it closes while a remote machine is shown.
+        settings.$remoteHost
+            .sink { [weak self] host in
+                self?.remote.configure(host: host, active: host != nil)
+                if host != nil { self?.monitor.isOpen = false }
+            }
+            .store(in: &cancellables)
+
         // Remember the size the user picked (menu or edge drag).
         NotificationCenter.default
             .publisher(for: NSWindow.didResizeNotification, object: panel)
@@ -204,6 +215,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 UserDefaults.standard.set(Double(panel.scale), forKey: "scale")
             }
             .store(in: &cancellables)
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        remote.shutdown()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }

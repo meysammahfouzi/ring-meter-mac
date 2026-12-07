@@ -94,6 +94,22 @@ struct ScaledMeter: View {
                             ))
                         }
                     }
+                    Menu("Show") {
+                        let aliases = SSHConfig.hostAliases()
+                        Toggle("This Mac", isOn: Binding(
+                            get: { settings.remoteHost == nil },
+                            set: { _ in settings.remoteHost = nil }
+                        ))
+                        ForEach(aliases, id: \.self) { alias in
+                            Toggle(alias, isOn: Binding(
+                                get: { settings.remoteHost == alias },
+                                set: { _ in settings.remoteHost = alias }
+                            ))
+                        }
+                        if aliases.isEmpty {
+                            Text("No hosts in ~/.ssh/config")
+                        }
+                    }
                     Toggle("Glass background", isOn: $settings.glass)
                     Divider()
                     Button("Quit Ring Meter") { NSApp.terminate(nil) }
@@ -106,15 +122,23 @@ struct ScaledMeter: View {
 struct MeterView: View {
     @EnvironmentObject var sampler: SystemSampler
     @EnvironmentObject var settings: AppSettings
+    @EnvironmentObject var remote: RemoteSampler
 
     var body: some View {
         HStack(spacing: 14) {
-            RingGauge(value: sampler.cpu, label: "CPU")
-            RingGauge(value: sampler.ram, label: "RAM")
+            if let host = settings.remoteHost {
+                RingGauge(value: remote.cpu, label: "CPU", host: host, status: remote.state)
+                RingGauge(value: remote.ram, label: "RAM", host: host, status: remote.state)
+            } else {
+                RingGauge(value: sampler.cpu, label: "CPU")
+                RingGauge(value: sampler.ram, label: "RAM")
+            }
         }
         .padding(14)
         .background(PanelBackground())
-        .overlay(alignment: .bottom) { TrayToggle() }
+        .overlay(alignment: .bottom) {
+            if settings.remoteHost == nil { TrayToggle() }
+        }
         .fixedSize()
     }
 }
@@ -140,6 +164,9 @@ enum LoadTone {
 struct RingGauge: View {
     let value: Double
     let label: String
+    /// Set for a remote machine: its name, and whether there is a fresh reading.
+    var host: String? = nil
+    var status: RemoteSampler.State = .live
 
     @Environment(\.widgetScale) private var widgetScale
     @EnvironmentObject private var settings: AppSettings
@@ -156,8 +183,29 @@ struct RingGauge: View {
     private let segmentLength: CGFloat = 17
     private let outerRadius: CGFloat = 62
 
+    private var live: Bool { status == .live }
+
+    private var statusText: String {
+        switch status {
+        case .noHost:      return "NO HOST"
+        case .connecting:  return "CONNECTING"
+        case .live:        return ""
+        case .unreachable: return "OFFLINE"
+        case .authFailed:  return "AUTH FAILED"
+        case .timedOut:    return "TIMED OUT"
+        }
+    }
+
+    private var tone: LoadTone {
+        switch status {
+        case .live: return LoadTone(value: value)
+        case .connecting, .noHost: return .normal
+        default: return .hot
+        }
+    }
+
     private var litCount: Int {
-        Int((min(1, max(0, value)) * Double(segmentCount)).rounded())
+        live ? Int((min(1, max(0, value)) * Double(segmentCount)).rounded()) : 0
     }
 
     var body: some View {
@@ -165,7 +213,7 @@ struct RingGauge: View {
             well
 
             ForEach(0..<segmentCount, id: \.self) { index in
-                SegmentPill(on: index < litCount, tone: LoadTone(value: value))
+                SegmentPill(on: index < litCount, tone: tone)
                     .frame(width: segmentWidth, height: segmentLength)
                     .offset(y: -(outerRadius - segmentLength / 2))
                     .frame(width: wellSize, height: wellSize)
@@ -175,20 +223,32 @@ struct RingGauge: View {
                     .animation(.easeOut(duration: 0.25), value: litCount)
             }
 
-            Text("\(Int((min(1, max(0, value)) * 100).rounded()))")
-                .font(.system(size: 30, weight: .bold))
-                .monospacedDigit()
-                .foregroundColor(Color(hex: 0xE8F1FB))
+            if live {
+                Text("\(Int((min(1, max(0, value)) * 100).rounded()))")
+                    .font(.system(size: 30, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundColor(Color(hex: 0xE8F1FB))
+            } else {
+                Text(statusText)
+                    .font(.system(size: 13, weight: .bold))
+                    .tracking(0.8)
+                    .multilineTextAlignment(.center)
+                    .foregroundColor(Color(hex: 0xE8F1FB).opacity(0.7))
+                    .frame(width: 70)
+            }
 
-            Text(label)
+            Text(host.map { "\(label) · \($0)" } ?? label)
                 .font(.system(size: labelSize, weight: .semibold))
                 .tracking(1.2)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
                 .foregroundColor(Color(hex: 0xC3D2E0))
+                .frame(width: 100)
                 .offset(y: 54)
         }
         .frame(width: wellSize, height: wellSize)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(label) \(Int((value * 100).rounded())) percent")
+        .accessibilityLabel(live ? "\(label) \(Int((value * 100).rounded())) percent" : "\(label) \(statusText)")
     }
 
     private var well: some View {
