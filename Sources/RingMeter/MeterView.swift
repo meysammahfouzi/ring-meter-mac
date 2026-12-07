@@ -30,18 +30,40 @@ func legibleSize(_ base: CGFloat, scale: CGFloat, cap: CGFloat) -> CGFloat {
     min(cap, max(base, 9 / max(scale, 0.01)))
 }
 
+/// Sizes at 100%. The drop-down panel sits under the widget when it is open.
+enum WidgetLayout {
+    static let widget = CGSize(width: 338, height: 176)
+    static let trayGap: CGFloat = 8
+    static let trayHeight: CGFloat = 112
+    /// Extra window height needed while the drop-down panel is open.
+    static var trayExtra: CGFloat { trayGap + trayHeight }
+}
+
 /// Scales the whole widget to fit the window and provides the right-click menu.
 struct ScaledMeter: View {
     @EnvironmentObject var settings: AppSettings
+    @EnvironmentObject var monitor: ProcessMonitor
 
-    private let baseSize = CGSize(width: 338, height: 176)
+    private var baseSize: CGSize {
+        CGSize(
+            width: WidgetLayout.widget.width,
+            height: WidgetLayout.widget.height + (monitor.isOpen ? WidgetLayout.trayExtra : 0)
+        )
+    }
     private let sizes: [Double] = [0.3, 0.4, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
 
     var body: some View {
         GeometryReader { geo in
             let scale = max(geo.size.width / baseSize.width, 0.01)
-            MeterView()
-                .frame(width: baseSize.width, height: baseSize.height)
+            VStack(spacing: WidgetLayout.trayGap) {
+                MeterView()
+                    .frame(width: WidgetLayout.widget.width, height: WidgetLayout.widget.height)
+                if monitor.isOpen {
+                    ProcessTray()
+                        .frame(width: WidgetLayout.widget.width, height: WidgetLayout.trayHeight)
+                }
+            }
+                .frame(width: baseSize.width, height: baseSize.height, alignment: .top)
                 .environment(\.widgetScale, scale)
                 .scaleEffect(scale, anchor: .topLeading)
                 .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
@@ -76,37 +98,8 @@ struct MeterView: View {
             RingGauge(value: sampler.ram, label: "RAM")
         }
         .padding(14)
-        .background(
-            ZStack {
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .fill(LinearGradient(
-                        colors: settings.glass
-                            ? [Color.white.opacity(0.16), Color.white.opacity(0.05)]
-                            : [Color(hex: 0x454545), Color(hex: 0x363636)],
-                        startPoint: .top, endPoint: .bottom
-                    ))
-                if settings.glass {
-                    GlassSheen()
-                }
-            }
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(settings.glass ? Color.clear : Color(hex: 0x2A2A2A), lineWidth: 1)
-        )
-        .overlay {
-            if settings.glass {
-                // Rim light: bright along the top edge, fading toward the bottom.
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [Color.white.opacity(0.80), Color.white.opacity(0.22)],
-                            startPoint: .top, endPoint: .bottom
-                        ),
-                        lineWidth: 1.5
-                    )
-            }
-        }
+        .background(PanelBackground())
+        .overlay(alignment: .bottom) { TrayToggle() }
         .fixedSize()
     }
 }
@@ -275,5 +268,124 @@ struct GlassSheen: View {
             ))
         }
         .allowsHitTesting(false)
+    }
+}
+
+
+/// The rounded panel look (solid or glass) shared by the widget and the drop-down panel.
+struct PanelBackground: View {
+    @EnvironmentObject var settings: AppSettings
+    private let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+
+    var body: some View {
+        ZStack {
+            shape.fill(LinearGradient(
+                colors: settings.glass
+                    ? [Color.white.opacity(0.16), Color.white.opacity(0.05)]
+                    : [Color(hex: 0x454545), Color(hex: 0x363636)],
+                startPoint: .top, endPoint: .bottom
+            ))
+            if settings.glass {
+                GlassSheen()
+            }
+            shape.stroke(settings.glass ? Color.clear : Color(hex: 0x2A2A2A), lineWidth: 1)
+            if settings.glass {
+                // Rim light: bright along the top edge, fading toward the bottom.
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.80), Color.white.opacity(0.22)],
+                        startPoint: .top, endPoint: .bottom
+                    ),
+                    lineWidth: 1.5
+                )
+            }
+        }
+    }
+}
+
+/// Small arrow on the bottom edge of the widget. It opens and closes the list of top apps,
+/// and lights up amber or red when CPU or RAM is running high.
+struct TrayToggle: View {
+    @EnvironmentObject var sampler: SystemSampler
+    @EnvironmentObject var monitor: ProcessMonitor
+
+    private var tint: Color {
+        switch LoadTone(value: max(sampler.cpu, sampler.ram)) {
+        case .normal: return Color.white.opacity(0.45)
+        case .warm:   return Color(hex: LoadTone.warm.colors.mid)
+        case .hot:    return Color(hex: LoadTone.hot.colors.mid)
+        }
+    }
+
+    var body: some View {
+        Button {
+            monitor.toggle()
+        } label: {
+            Image(systemName: "chevron.down")
+                .font(.system(size: 9, weight: .heavy))
+                .foregroundColor(tint)
+                .rotationEffect(.degrees(monitor.isOpen ? 180 : 0))
+                .frame(width: 44, height: 16)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.bottom, 2)
+        .help(monitor.isOpen ? "Hide top apps" : "Show top apps")
+    }
+}
+
+/// The drop-down panel: the apps using the most CPU and the most memory right now.
+struct ProcessTray: View {
+    @EnvironmentObject var monitor: ProcessMonitor
+    @Environment(\.widgetScale) private var widgetScale
+
+    private var textSize: CGFloat { legibleSize(11.5, scale: widgetScale, cap: 16) }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 18) {
+            column("CPU", rows: monitor.topCPU) { String(format: "%.0f%%", $0.cpu) }
+            column("RAM", rows: monitor.topMemory) { usage in
+                usage.memoryMB >= 1024
+                    ? String(format: "%.1f GB", usage.memoryMB / 1024)
+                    : String(format: "%.0f MB", usage.memoryMB)
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .frame(width: WidgetLayout.widget.width, height: WidgetLayout.trayHeight, alignment: .top)
+        .background(PanelBackground())
+    }
+
+    private func column(
+        _ title: String,
+        rows: [ProcessUsage],
+        value: @escaping (ProcessUsage) -> String
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(title)
+                .font(.system(size: legibleSize(10, scale: widgetScale, cap: 14), weight: .semibold))
+                .tracking(1.2)
+                .foregroundColor(Color(hex: 0x8FA3B8))
+            if rows.isEmpty {
+                Text("Measuring…")
+                    .font(.system(size: textSize))
+                    .foregroundColor(Color(hex: 0x8FA3B8))
+            } else {
+                ForEach(rows) { usage in
+                    HStack(spacing: 6) {
+                        Text(usage.name)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Spacer(minLength: 4)
+                        Text(value(usage))
+                            .monospacedDigit()
+                            .foregroundColor(Color(hex: 0xC3D2E0))
+                    }
+                    .font(.system(size: textSize, weight: .medium))
+                    .foregroundColor(Color(hex: 0xE8F1FB))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 }

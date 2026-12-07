@@ -6,7 +6,16 @@ import Combine
 /// and never steals focus from the app you are working in.
 final class FloatingPanel: NSPanel, NSWindowDelegate {
     /// Size of the widget at 100%.
-    static let baseSize = NSSize(width: 338, height: 176)
+    static let baseSize = WidgetLayout.widget
+
+    /// True while the drop-down list of top apps is open (the window is taller then).
+    private(set) var trayOpen = false
+
+    /// Size at 100% in the current state, including the drop-down panel when it is open.
+    private var currentBase: NSSize {
+        NSSize(width: WidgetLayout.widget.width,
+               height: WidgetLayout.widget.height + (trayOpen ? WidgetLayout.trayExtra : 0))
+    }
 
     /// Blurs whatever is behind the widget. Only visible in glass mode.
     private let glassView = NSVisualEffectView()
@@ -68,10 +77,20 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
     private func updateGlassMask() {
         let size = glassView.bounds.size
         guard size.width > 0, size.height > 0 else { return }
-        let radius = 24 * scale
+        let s = scale
+        let radius = 24 * s
+        let widgetHeight = WidgetLayout.widget.height * s
+        let trayHeight = WidgetLayout.trayHeight * s
+        let open = trayOpen
         glassView.maskImage = NSImage(size: size, flipped: false) { rect in
             NSColor.black.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            // The widget sits at the top; the drop-down panel, when open, is a second rounded shape below it.
+            let top = NSRect(x: 0, y: rect.height - widgetHeight, width: rect.width, height: widgetHeight)
+            NSBezierPath(roundedRect: top, xRadius: radius, yRadius: radius).fill()
+            if open {
+                let tray = NSRect(x: 0, y: 0, width: rect.width, height: trayHeight)
+                NSBezierPath(roundedRect: tray, xRadius: radius, yRadius: radius).fill()
+            }
             return true
         }
     }
@@ -83,7 +102,7 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
     /// Edge-dragging keeps the widget's proportions and stays between 25% and 300%.
     /// This only shapes what the user drags; sizes we set in code are applied as they are.
     func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
-        let base = FloatingPanel.baseSize
+        let base = currentBase
         let width = min(max(frameSize.width, base.width * 0.25), base.width * 3)
         return NSSize(width: width, height: width * base.height / base.width)
     }
@@ -93,13 +112,29 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
 
     /// Resizes to a multiple of the base size, keeping the top-left corner in place.
     func setScale(_ requested: CGFloat, animate: Bool = true) {
-        let base = FloatingPanel.baseSize
+        let base = currentBase
         let scale = min(3, max(0.25, requested))
         let newSize = NSSize(width: base.width * scale, height: base.height * scale)
         var newFrame = frame
         newFrame.origin.y += frame.height - newSize.height
         newFrame.size = newSize
         setFrame(newFrame, display: true, animate: animate)
+    }
+
+    /// Opens or closes the drop-down panel by growing or shrinking the window downward.
+    func setTray(_ open: Bool, animate: Bool = true) {
+        guard open != trayOpen else { return }
+        let s = scale
+        trayOpen = open
+        let newSize = NSSize(width: frame.width, height: currentBase.height * s)
+        var newFrame = frame
+        newFrame.origin.y += frame.height - newSize.height   // keep the widget where it is
+        newFrame.size = newSize
+        if open, let visible = (screen ?? NSScreen.main)?.visibleFrame, newFrame.minY < visible.minY {
+            newFrame.origin.y = visible.minY                 // near the bottom of the screen: slide up to fit
+        }
+        setFrame(newFrame, display: true, animate: animate)
+        updateGlassMask()
     }
 
     override var canBecomeKey: Bool { false }
@@ -110,6 +145,7 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let sampler = SystemSampler()
     private let settings = AppSettings.shared
+    private let monitor = ProcessMonitor()
     private var panel: FloatingPanel?
     private var cancellables = Set<AnyCancellable>()
 
@@ -126,6 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             rootView: ScaledMeter()
                 .environmentObject(sampler)
                 .environmentObject(settings)
+                .environmentObject(monitor)
         )
         hosting.sizingOptions = []   // the window decides the size, not the SwiftUI content
         panel.install(content: hosting)
@@ -147,6 +184,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Apply the saved glass choice now, and again whenever it changes.
         settings.$glass
             .sink { [weak panel] glass in panel?.setGlass(glass) }
+            .store(in: &cancellables)
+
+        // Grow the window downward when the drop-down panel opens.
+        monitor.$isOpen
+            .sink { [weak panel] open in panel?.setTray(open) }
             .store(in: &cancellables)
 
         // Remember the size the user picked (menu or edge drag).
