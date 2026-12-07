@@ -339,10 +339,10 @@ struct ProcessTray: View {
     @EnvironmentObject var monitor: ProcessMonitor
     @Environment(\.widgetScale) private var widgetScale
 
-    private var textSize: CGFloat { legibleSize(11.5, scale: widgetScale, cap: 16) }
+    private var textSize: CGFloat { legibleSize(11, scale: widgetScale, cap: 16) }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 18) {
+        HStack(alignment: .top, spacing: 14) {
             column("CPU", rows: monitor.topCPU) { String(format: "%.0f%%", $0.cpu) }
             column("RAM", rows: monitor.topMemory) { usage in
                 usage.memoryMB >= 1024
@@ -350,7 +350,7 @@ struct ProcessTray: View {
                     : String(format: "%.0f MB", usage.memoryMB)
             }
         }
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 16)
         .padding(.vertical, 14)
         .frame(width: WidgetLayout.widget.width, height: WidgetLayout.trayHeight, alignment: .top)
         .background(PanelBackground())
@@ -375,8 +375,9 @@ struct ProcessTray: View {
                     HStack(spacing: 6) {
                         Text(usage.name)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                             .truncationMode(.tail)
-                        Spacer(minLength: 4)
+                        Spacer(minLength: 2)
                         Text(value(usage))
                             .monospacedDigit()
                             .foregroundColor(Color(hex: 0xC3D2E0))

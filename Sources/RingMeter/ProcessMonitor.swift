@@ -55,6 +55,14 @@ final class ProcessMonitor: ObservableObject {
         }
     }
 
+    /// Shortens system service names: "com.apple.Virtualization.VirtualMachine" becomes "Virtualization".
+    nonisolated private static func friendlyName(_ name: String) -> String {
+        guard name.hasPrefix("com.") else { return name }
+        let parts = name.split(separator: ".").map(String.init)
+        // Skip the "com.vendor." start and keep the first meaningful word.
+        return parts.count > 2 ? parts[2] : name
+    }
+
     /// Runs `ps` once and adds up all processes that belong to the same app
     /// (for example every "Google Chrome Helper" counts toward "Google Chrome").
     nonisolated private static func readProcesses() -> [ProcessUsage] {
@@ -82,6 +90,7 @@ final class ProcessMonitor: ObservableObject {
             if let range = name.range(of: " Helper") {
                 name = String(name[..<range.lowerBound])
             }
+            name = friendlyName(name)
             let previous = totals[name] ?? (cpu: 0, kb: 0)
             totals[name] = (cpu: previous.cpu + cpu, kb: previous.kb + kb)
         }
