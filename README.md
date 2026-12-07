@@ -35,10 +35,11 @@ and stay out of your way.
 
 ## Remote machine
 
-Right-click and pick a machine under **Show** to see its CPU and RAM instead of this Mac's. The
-list is the `Host` aliases in your `~/.ssh/config` (patterns such as `Host *` are skipped, and
-`Include` lines are not followed). Choose **This Mac** to go back. The choice is remembered, and
-the top-apps arrow is hidden while a remote machine is shown, because that list is about this Mac.
+Right-click and use **Show** to tick **This Mac**, one remote machine, or both. With both ticked
+you get two widgets stacked: this Mac's on top and a copy for the remote machine below it. At
+least one stays ticked. The remote list is the `Host` aliases in your `~/.ssh/config` (patterns
+such as `Host *` are skipped, and `Include` lines are not followed). The choice is remembered.
+The top-apps arrow belongs to this Mac's widget and opens its two panels right under it.
 
 The system `ssh` does the login with your own config and agent, in batch mode, so it never asks
 for a password. If the key needs a passphrase, load it into the agent first (`ssh-add`). The app

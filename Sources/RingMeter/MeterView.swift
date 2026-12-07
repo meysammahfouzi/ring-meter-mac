@@ -51,8 +51,24 @@ enum WidgetLayout {
     static let trayGap: CGFloat = 8
     /// Height of each of the two drop-down panels (CPU, then RAM).
     static let trayHeight: CGFloat = 120
-    /// Extra window height needed while the drop-down panels are open.
-    static var trayExtra: CGFloat { trayGap + trayHeight + trayGap + trayHeight }
+
+    /// Heights of the stacked panels, top to bottom: this Mac's widget, its two drop-down
+    /// panels (when open), then the remote machine's widget.
+    static func rows(local: Bool, remote: Bool, tray: Bool) -> [CGFloat] {
+        var rows: [CGFloat] = []
+        if local {
+            rows.append(widget.height)
+            if tray { rows += [trayHeight, trayHeight] }
+        }
+        if remote { rows.append(widget.height) }
+        return rows
+    }
+
+    /// Total height at 100% of the stack above, with a gap between panels.
+    static func stackHeight(local: Bool, remote: Bool, tray: Bool) -> CGFloat {
+        let rows = rows(local: local, remote: remote, tray: tray)
+        return rows.reduce(0, +) + CGFloat(max(0, rows.count - 1)) * trayGap
+    }
 }
 
 /// Scales the whole widget to fit the window and provides the right-click menu.
@@ -60,10 +76,14 @@ struct ScaledMeter: View {
     @EnvironmentObject var settings: AppSettings
     @EnvironmentObject var monitor: ProcessMonitor
 
+    private var trayOpen: Bool { monitor.isOpen && settings.showLocal }
+
     private var baseSize: CGSize {
         CGSize(
             width: WidgetLayout.widget.width,
-            height: WidgetLayout.widget.height + (monitor.isOpen ? WidgetLayout.trayExtra : 0)
+            height: WidgetLayout.stackHeight(
+                local: settings.showLocal, remote: settings.remoteHost != nil, tray: trayOpen
+            )
         )
     }
     private let sizes: [Double] = [0.3, 0.4, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
@@ -72,10 +92,16 @@ struct ScaledMeter: View {
         GeometryReader { geo in
             let scale = max(geo.size.width / baseSize.width, 0.01)
             VStack(spacing: WidgetLayout.trayGap) {
-                MeterView()
-                    .frame(width: WidgetLayout.widget.width, height: WidgetLayout.widget.height)
-                if monitor.isOpen {
-                    ProcessTray()
+                if settings.showLocal {
+                    MeterView(host: nil)
+                        .frame(width: WidgetLayout.widget.width, height: WidgetLayout.widget.height)
+                    if trayOpen {
+                        ProcessTray()
+                    }
+                }
+                if let host = settings.remoteHost {
+                    MeterView(host: host)
+                        .frame(width: WidgetLayout.widget.width, height: WidgetLayout.widget.height)
                 }
             }
                 .frame(width: baseSize.width, height: baseSize.height, alignment: .top)
@@ -96,14 +122,24 @@ struct ScaledMeter: View {
                     }
                     Menu("Show") {
                         let aliases = SSHConfig.hostAliases()
+                        // Tick this Mac, one remote machine, or both. At least one stays ticked.
                         Toggle("This Mac", isOn: Binding(
-                            get: { settings.remoteHost == nil },
-                            set: { _ in settings.remoteHost = nil }
+                            get: { settings.showLocal },
+                            set: { on in
+                                if on || settings.remoteHost != nil { settings.showLocal = on }
+                            }
                         ))
                         ForEach(aliases, id: \.self) { alias in
                             Toggle(alias, isOn: Binding(
                                 get: { settings.remoteHost == alias },
-                                set: { _ in settings.remoteHost = alias }
+                                set: { on in
+                                    if on {
+                                        settings.remoteHost = alias
+                                    } else if settings.remoteHost == alias {
+                                        settings.remoteHost = nil
+                                        settings.showLocal = true
+                                    }
+                                }
                             ))
                         }
                         if aliases.isEmpty {
@@ -123,10 +159,12 @@ struct MeterView: View {
     @EnvironmentObject var sampler: SystemSampler
     @EnvironmentObject var settings: AppSettings
     @EnvironmentObject var remote: RemoteSampler
+    /// The remote machine this widget shows, or nil for this Mac.
+    let host: String?
 
     var body: some View {
         HStack(spacing: 14) {
-            if let host = settings.remoteHost {
+            if let host {
                 RingGauge(value: remote.cpu, label: "CPU", host: host, status: remote.state)
                 RingGauge(value: remote.ram, label: "RAM", host: host, status: remote.state)
             } else {
@@ -137,7 +175,7 @@ struct MeterView: View {
         .padding(14)
         .background(PanelBackground())
         .overlay(alignment: .bottom) {
-            if settings.remoteHost == nil { TrayToggle() }
+            if host == nil { TrayToggle() }
         }
         .fixedSize()
     }

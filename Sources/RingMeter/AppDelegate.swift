@@ -8,13 +8,21 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
     /// Size of the widget at 100%.
     static let baseSize = WidgetLayout.widget
 
-    /// True while the drop-down list of top apps is open (the window is taller then).
-    private(set) var trayOpen = false
+    /// Which panels are stacked in the window: this Mac's widget, its drop-down list of top apps
+    /// (when open) and the remote machine's widget. The window is taller the more there are.
+    private var showLocal = true
+    private var showRemote = false
+    private var trayOpen = false
 
-    /// Size at 100% in the current state, including the drop-down panel when it is open.
+    /// Heights (at 100%) of the stacked panels, top to bottom.
+    private var rows: [CGFloat] {
+        WidgetLayout.rows(local: showLocal, remote: showRemote, tray: trayOpen)
+    }
+
+    /// Size at 100% in the current state.
     private var currentBase: NSSize {
         NSSize(width: WidgetLayout.widget.width,
-               height: WidgetLayout.widget.height + (trayOpen ? WidgetLayout.trayExtra : 0))
+               height: WidgetLayout.stackHeight(local: showLocal, remote: showRemote, tray: trayOpen))
     }
 
     /// Blurs whatever is behind the widget. Only visible in glass mode.
@@ -79,22 +87,16 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
         guard size.width > 0, size.height > 0 else { return }
         let s = scale
         let radius = 24 * s
-        let widgetHeight = WidgetLayout.widget.height * s
-        let trayHeight = WidgetLayout.trayHeight * s
-        let open = trayOpen
+        let heights = rows.map { $0 * s }
+        let gap = WidgetLayout.trayGap * s
         glassView.maskImage = NSImage(size: size, flipped: false) { rect in
             NSColor.black.setFill()
-            // The widget sits at the top; the drop-down panel, when open, is two more rounded shapes below it.
-            let top = NSRect(x: 0, y: rect.height - widgetHeight, width: rect.width, height: widgetHeight)
-            NSBezierPath(roundedRect: top, xRadius: radius, yRadius: radius).fill()
-            if open {
-                // Two panels under the widget: RAM at the very bottom, CPU just above it.
-                let gap = WidgetLayout.trayGap * s
-                for index in 0..<2 {
-                    let y = CGFloat(index) * (trayHeight + gap)
-                    let tray = NSRect(x: 0, y: y, width: rect.width, height: trayHeight)
-                    NSBezierPath(roundedRect: tray, xRadius: radius, yRadius: radius).fill()
-                }
+            // One rounded shape per stacked panel, first one at the top.
+            var top = rect.height
+            for height in heights {
+                let panel = NSRect(x: 0, y: top - height, width: rect.width, height: height)
+                NSBezierPath(roundedRect: panel, xRadius: radius, yRadius: radius).fill()
+                top -= height + gap
             }
             return true
         }
@@ -126,16 +128,19 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
         setFrame(newFrame, display: true, animate: animate)
     }
 
-    /// Opens or closes the drop-down panel by growing or shrinking the window downward.
-    func setTray(_ open: Bool, animate: Bool = true) {
-        guard open != trayOpen else { return }
+    /// Changes which panels are stacked, growing or shrinking the window downward.
+    func setLayout(local: Bool, remote: Bool, tray: Bool, animate: Bool = true) {
+        guard (local, remote, tray) != (showLocal, showRemote, trayOpen) else { return }
         let s = scale
-        trayOpen = open
+        let grows = WidgetLayout.stackHeight(local: local, remote: remote, tray: tray) > currentBase.height
+        showLocal = local
+        showRemote = remote
+        trayOpen = tray
         let newSize = NSSize(width: frame.width, height: currentBase.height * s)
         var newFrame = frame
         newFrame.origin.y += frame.height - newSize.height   // keep the widget where it is
         newFrame.size = newSize
-        if open, let visible = (screen ?? NSScreen.main)?.visibleFrame, newFrame.minY < visible.minY {
+        if grows, let visible = (screen ?? NSScreen.main)?.visibleFrame, newFrame.minY < visible.minY {
             newFrame.origin.y = visible.minY                 // near the bottom of the screen: slide up to fit
         }
         setFrame(newFrame, display: true, animate: animate)
@@ -193,17 +198,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak panel] glass in panel?.setGlass(glass) }
             .store(in: &cancellables)
 
-        // Grow the window downward when the drop-down panel opens.
-        monitor.$isOpen
-            .sink { [weak panel] open in panel?.setTray(open) }
+        // Stack this Mac's widget, its drop-down panels and the remote widget as they are switched on.
+        Publishers.CombineLatest3(settings.$showLocal, settings.$remoteHost, monitor.$isOpen)
+            .sink { [weak panel] local, host, open in
+                panel?.setLayout(local: local, remote: host != nil, tray: open && local)
+            }
             .store(in: &cancellables)
 
-        // Read a remote machine instead of this Mac whenever one is chosen. The list of
-        // top apps is about this Mac, so it closes while a remote machine is shown.
+        // Read the remote machine whenever one is chosen.
         settings.$remoteHost
             .sink { [weak self] host in
                 self?.remote.configure(host: host, active: host != nil)
-                if host != nil { self?.monitor.isOpen = false }
+            }
+            .store(in: &cancellables)
+
+        // The list of top apps belongs to this Mac's widget, so it closes when that is hidden.
+        settings.$showLocal
+            .sink { [weak self] local in
+                if !local { self?.monitor.isOpen = false }
             }
             .store(in: &cancellables)
 
