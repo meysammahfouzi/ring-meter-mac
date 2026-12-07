@@ -96,7 +96,7 @@ struct ScaledMeter: View {
                     MeterView(host: nil)
                         .frame(width: WidgetLayout.widget.width, height: WidgetLayout.widget.height)
                     if trayOpen {
-                        ProcessTray()
+                        ProcessTray().transition(.identity)
                     }
                 }
                 if let host = settings.remoteHost {
@@ -108,6 +108,7 @@ struct ScaledMeter: View {
                 .environment(\.widgetScale, scale)
                 .scaleEffect(scale, anchor: .topLeading)
                 .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+                .transaction { $0.animation = nil }   // the window resizes; no SwiftUI fade on top of it
                 .contextMenu {
                     Menu("Size") {
                         ForEach(sizes, id: \.self) { size in

@@ -4,6 +4,12 @@ Hand-written, grouped under **Feature** / **Bug fix** / **Improvement**. Newest 
 
 ## [Unreleased]
 
+## 1.2.1 - 2026-12-08
+
+### Bug fix
+
+- Closing the top-apps panels with both machines shown no longer leaves them on screen and hides the remote widget; the window now resizes without animation, after the change has settled, and the panels appear and disappear without a fade (#6).
+
 ## 1.2.0 - 2026-12-07
 
 ### Improvement
