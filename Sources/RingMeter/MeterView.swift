@@ -311,7 +311,7 @@ struct TrayToggle: View {
 
     private var tint: Color {
         switch LoadTone(value: max(sampler.cpu, sampler.ram)) {
-        case .normal: return Color.white.opacity(0.45)
+        case .normal: return Color.white.opacity(0.6)
         case .warm:   return Color(hex: LoadTone.warm.colors.mid)
         case .hot:    return Color(hex: LoadTone.hot.colors.mid)
         }
@@ -322,14 +322,14 @@ struct TrayToggle: View {
             monitor.toggle()
         } label: {
             Image(systemName: "chevron.down")
-                .font(.system(size: 9, weight: .heavy))
+                .font(.system(size: 15, weight: .heavy))
                 .foregroundColor(tint)
                 .rotationEffect(.degrees(monitor.isOpen ? 180 : 0))
-                .frame(width: 44, height: 16)
+                .frame(width: 56, height: 22)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(.bottom, 2)
+        .padding(.bottom, 0)
         .help(monitor.isOpen ? "Hide top apps" : "Show top apps")
     }
 }
