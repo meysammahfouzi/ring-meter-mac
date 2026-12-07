@@ -1,0 +1,70 @@
+# Ring Meter
+
+A small always-on-top CPU and RAM monitor for macOS, built with Swift and SwiftUI.
+Two round gauges made of glossy segments float above your windows, update every second
+and stay out of your way.
+
+| Solid | Glass |
+| --- | --- |
+| ![Solid dark panel](docs/screenshot-solid.png) | ![Glass panel](docs/screenshot-glass.png) |
+
+## Features
+
+- **Always on top.** Floats above other windows, on every Space and over full-screen apps.
+  It never takes focus from the app you are working in.
+- **Drag anywhere** to move it. It remembers its position and size between launches.
+- **Resizable** from 30% to 200% in the right-click menu (a checkmark shows the current size),
+  or drag an edge for anything in between. Proportions stay locked, and the CPU / RAM labels
+  grow when the widget is small so they stay readable.
+- **Load colors.** The lit segments are blue, turn amber from 70% load and red from 90%.
+- **Glass background** (optional). A blurred, semi-transparent panel that shows what is behind it.
+  It follows your light or dark appearance setting.
+- **No Dock icon, no menu bar item.** Right-click the widget to change the size, switch the glass
+  background on or off, or quit.
+
+## Requirements
+
+- macOS 13 (Ventura) or later
+- Xcode or the Xcode Command Line Tools (`xcode-select --install`) to build it
+
+## Build and install
+
+```sh
+git clone https://github.com/meysammahfouzi/ring-meter-mac.git
+cd ring-meter-mac
+bash build.sh
+```
+
+`build.sh` compiles a release build, wraps it into `RingMeter.app` with its icon, signs it
+ad hoc, installs it into `/Applications` (or `~/Applications` if that is not writable) and
+launches it. After that you can start it from Spotlight by typing "RingMeter".
+
+For a quick test without installing, run `swift run -c release`.
+
+The app is signed only on your own machine, so the first time you open a copy that was
+downloaded or moved, macOS may warn about an unidentified developer. Right-click the app and
+choose **Open** once to allow it.
+
+## How the numbers are measured
+
+- **CPU:** the busy share (user, system and nice time) across all cores, measured between two
+  one-second samples with `host_statistics`.
+- **RAM:** app memory plus wired plus compressed memory as a share of installed memory, which
+  matches "Memory Used" in Activity Monitor (`host_statistics64`).
+
+## Project layout
+
+```
+Sources/RingMeter/
+  App.swift            entry point (accessory app, no Dock icon)
+  AppDelegate.swift    floating panel, sizing, glass blur layer
+  MeterView.swift      the gauges, size menu and glass styling
+  SystemSampler.swift  CPU, memory and swap sampling
+  Settings.swift       remembered settings (glass on/off)
+Resources/icon_1024.png  app icon source, turned into an .icns by build.sh
+build.sh                 build, bundle, install and launch
+```
+
+## License
+
+[MIT](LICENSE)
