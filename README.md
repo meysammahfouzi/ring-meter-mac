@@ -4,9 +4,16 @@ A small always-on-top CPU and RAM monitor for macOS, built with Swift and SwiftU
 Two round gauges made of glossy segments float above your windows, update every second
 and stay out of your way.
 
-| Solid | Glass |
-| --- | --- |
-| ![Solid dark panel](docs/screenshot-solid.png) | ![Glass panel](docs/screenshot-glass.png) |
+<table>
+  <tr>
+    <th align="center">Solid</th>
+    <th align="center">Glass</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/ringmeter-solid.png" width="260" alt="Solid dark panel"></td>
+    <td align="center"><img src="docs/ringmeter-glass.png" width="260" alt="Glass panel"></td>
+  </tr>
+</table>
 
 ## Features
 
