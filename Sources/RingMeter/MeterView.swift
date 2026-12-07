@@ -30,6 +30,21 @@ func legibleSize(_ base: CGFloat, scale: CGFloat, cap: CGFloat) -> CGFloat {
     min(cap, max(base, 9 / max(scale, 0.01)))
 }
 
+/// Text and icon colors that stay readable on the panel: light ink on the dark solid panel
+/// and on dark glass, dark ink on light glass.
+struct Ink {
+    let strong: Color   // main text and icons
+    let soft: Color     // secondary text
+    let faint: Color    // small titles
+
+    static func current(glass: Bool, scheme: ColorScheme) -> Ink {
+        if glass && scheme == .light {
+            return Ink(strong: Color(hex: 0x16222E), soft: Color(hex: 0x34465A), faint: Color(hex: 0x4E6277))
+        }
+        return Ink(strong: Color(hex: 0xE8F1FB), soft: Color(hex: 0xC3D2E0), faint: Color(hex: 0xA9BBCD))
+    }
+}
+
 /// Sizes at 100%. The drop-down panel sits under the widget when it is open.
 enum WidgetLayout {
     static let widget = CGSize(width: 338, height: 176)
@@ -308,12 +323,15 @@ struct PanelBackground: View {
 struct TrayToggle: View {
     @EnvironmentObject var sampler: SystemSampler
     @EnvironmentObject var monitor: ProcessMonitor
+    @EnvironmentObject var settings: AppSettings
+    @Environment(\.colorScheme) private var scheme
 
     private var tint: Color {
+        let lightGlass = settings.glass && scheme == .light
         switch LoadTone(value: max(sampler.cpu, sampler.ram)) {
-        case .normal: return Color.white.opacity(0.6)
-        case .warm:   return Color(hex: LoadTone.warm.colors.mid)
-        case .hot:    return Color(hex: LoadTone.hot.colors.mid)
+        case .normal: return Ink.current(glass: settings.glass, scheme: scheme).strong.opacity(0.65)
+        case .warm:   return lightGlass ? Color(hex: 0xC77700) : Color(hex: LoadTone.warm.colors.mid)
+        case .hot:    return lightGlass ? Color(hex: 0xC62F25) : Color(hex: LoadTone.hot.colors.mid)
         }
     }
 
@@ -357,7 +375,10 @@ struct ProcessPanel: View {
     let value: (ProcessUsage) -> String
 
     @Environment(\.widgetScale) private var widgetScale
+    @EnvironmentObject var settings: AppSettings
+    @Environment(\.colorScheme) private var scheme
 
+    private var ink: Ink { .current(glass: settings.glass, scheme: scheme) }
     private var textSize: CGFloat { legibleSize(15, scale: widgetScale, cap: 18) }
     private var titleSize: CGFloat { legibleSize(11.5, scale: widgetScale, cap: 14) }
 
@@ -366,11 +387,11 @@ struct ProcessPanel: View {
             Text(title)
                 .font(.system(size: titleSize, weight: .bold))
                 .tracking(1.4)
-                .foregroundColor(Color(hex: 0xA9BBCD))
+                .foregroundColor(ink.faint)
             if rows.isEmpty {
                 Text("Measuring…")
                     .font(.system(size: textSize))
-                    .foregroundColor(Color(hex: 0xA9BBCD))
+                    .foregroundColor(ink.faint)
             } else {
                 ForEach(rows) { usage in
                     HStack(spacing: 8) {
@@ -380,10 +401,10 @@ struct ProcessPanel: View {
                         Spacer(minLength: 6)
                         Text(value(usage))
                             .monospacedDigit()
-                            .foregroundColor(Color(hex: 0xF3F8FF))
+                            .foregroundColor(ink.strong)
                     }
                     .font(.system(size: textSize, weight: .semibold))
-                    .foregroundColor(Color(hex: 0xE8F1FB))
+                    .foregroundColor(ink.strong)
                 }
             }
         }
