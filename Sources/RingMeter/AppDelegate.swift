@@ -129,7 +129,7 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
     }
 
     /// Changes which panels are stacked, growing or shrinking the window downward.
-    func setLayout(local: Bool, remote: Bool, tray: Bool, animate: Bool = true) {
+    func setLayout(local: Bool, remote: Bool, tray: Bool, animate: Bool = false) {
         guard (local, remote, tray) != (showLocal, showRemote, trayOpen) else { return }
         let s = scale
         let grows = WidgetLayout.stackHeight(local: local, remote: remote, tray: tray) > currentBase.height
