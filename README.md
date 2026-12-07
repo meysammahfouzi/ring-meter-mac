@@ -33,6 +33,29 @@ and stay out of your way.
 - **No Dock icon, no menu bar item.** Right-click the widget to change the size, switch the glass
   background on or off, or quit.
 
+## Remote machine
+
+Right-click and pick a machine under **Show** to see its CPU and RAM instead of this Mac's. The
+list is the `Host` aliases in your `~/.ssh/config` (patterns such as `Host *` are skipped, and
+`Include` lines are not followed). Choose **This Mac** to go back. The choice is remembered, and
+the top-apps arrow is hidden while a remote machine is shown, because that list is about this Mac.
+
+The system `ssh` does the login with your own config and agent, in batch mode, so it never asks
+for a password. If the key needs a passphrase, load it into the agent first (`ssh-add`). The app
+reads no keys and stores no secrets.
+
+Every 3 seconds it runs this one fixed command on the machine, over a connection that `ssh`
+keeps open (`ControlMaster`), so there is no new login each time:
+
+```sh
+head -n 1 /proc/stat; grep -E '^(MemTotal|MemAvailable):' /proc/meminfo
+```
+
+CPU is the busy share between two readings; RAM is `1 - MemAvailable / MemTotal`. Output and host
+names are never logged. When there is no fresh reading the rings show a status instead of old
+numbers: *No host*, *Connecting*, *Offline*, *Auth failed* or *Timed out*. Only Linux machines
+work for now.
+
 ## Requirements
 
 - macOS 13 (Ventura) or later
@@ -72,7 +95,9 @@ Sources/RingMeter/
   MeterView.swift      the gauges, size menu and glass styling
   SystemSampler.swift  CPU, memory and swap sampling
   ProcessMonitor.swift  top CPU and memory apps for the drop-down panel
-  Settings.swift       remembered settings (glass on/off)
+  RemoteSampler.swift  runs ssh on a timer, parses /proc/stat and /proc/meminfo
+  SSHConfig.swift      reads Host aliases from ~/.ssh/config
+  Settings.swift       remembered settings (glass on/off, remote host)
 Resources/icon_1024.png  app icon source, turned into an .icns by build.sh
 build.sh                 build, bundle, install and launch
 ```
