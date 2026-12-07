@@ -34,9 +34,10 @@ func legibleSize(_ base: CGFloat, scale: CGFloat, cap: CGFloat) -> CGFloat {
 enum WidgetLayout {
     static let widget = CGSize(width: 338, height: 176)
     static let trayGap: CGFloat = 8
-    static let trayHeight: CGFloat = 112
-    /// Extra window height needed while the drop-down panel is open.
-    static var trayExtra: CGFloat { trayGap + trayHeight }
+    /// Height of each of the two drop-down panels (CPU, then RAM).
+    static let trayHeight: CGFloat = 108
+    /// Extra window height needed while the drop-down panels are open.
+    static var trayExtra: CGFloat { trayGap + trayHeight + trayGap + trayHeight }
 }
 
 /// Scales the whole widget to fit the window and provides the right-click menu.
@@ -60,7 +61,6 @@ struct ScaledMeter: View {
                     .frame(width: WidgetLayout.widget.width, height: WidgetLayout.widget.height)
                 if monitor.isOpen {
                     ProcessTray()
-                        .frame(width: WidgetLayout.widget.width, height: WidgetLayout.trayHeight)
                 }
             }
                 .frame(width: baseSize.width, height: baseSize.height, alignment: .top)
@@ -334,36 +334,37 @@ struct TrayToggle: View {
     }
 }
 
-/// The drop-down panel: the apps using the most CPU and the most memory right now.
+/// The drop-down: one panel with the apps using the most CPU, and one below it for memory.
 struct ProcessTray: View {
     @EnvironmentObject var monitor: ProcessMonitor
-    @Environment(\.widgetScale) private var widgetScale
-
-    private var textSize: CGFloat { legibleSize(11, scale: widgetScale, cap: 16) }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            column("CPU", rows: monitor.topCPU) { String(format: "%.0f%%", $0.cpu) }
-            column("RAM", rows: monitor.topMemory) { usage in
+        VStack(spacing: WidgetLayout.trayGap) {
+            ProcessPanel(title: "CPU", rows: monitor.topCPU) { String(format: "%.0f%%", $0.cpu) }
+            ProcessPanel(title: "RAM", rows: monitor.topMemory) { usage in
                 usage.memoryMB >= 1024
                     ? String(format: "%.1f GB", usage.memoryMB / 1024)
                     : String(format: "%.0f MB", usage.memoryMB)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .frame(width: WidgetLayout.widget.width, height: WidgetLayout.trayHeight, alignment: .top)
-        .background(PanelBackground())
     }
+}
 
-    private func column(
-        _ title: String,
-        rows: [ProcessUsage],
-        value: @escaping (ProcessUsage) -> String
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
+/// One full-width panel: a title and the top three apps with their value on the right.
+struct ProcessPanel: View {
+    let title: String
+    let rows: [ProcessUsage]
+    let value: (ProcessUsage) -> String
+
+    @Environment(\.widgetScale) private var widgetScale
+
+    private var textSize: CGFloat { legibleSize(12, scale: widgetScale, cap: 16) }
+    private var titleSize: CGFloat { legibleSize(10.5, scale: widgetScale, cap: 13) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
             Text(title)
-                .font(.system(size: legibleSize(10, scale: widgetScale, cap: 14), weight: .semibold))
+                .font(.system(size: titleSize, weight: .semibold))
                 .tracking(1.2)
                 .foregroundColor(Color(hex: 0x8FA3B8))
             if rows.isEmpty {
@@ -372,12 +373,11 @@ struct ProcessTray: View {
                     .foregroundColor(Color(hex: 0x8FA3B8))
             } else {
                 ForEach(rows) { usage in
-                    HStack(spacing: 6) {
+                    HStack(spacing: 8) {
                         Text(usage.name)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.85)
                             .truncationMode(.tail)
-                        Spacer(minLength: 2)
+                        Spacer(minLength: 6)
                         Text(value(usage))
                             .monospacedDigit()
                             .foregroundColor(Color(hex: 0xC3D2E0))
@@ -387,6 +387,9 @@ struct ProcessTray: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .frame(width: WidgetLayout.widget.width, height: WidgetLayout.trayHeight, alignment: .topLeading)
+        .background(PanelBackground())
     }
 }

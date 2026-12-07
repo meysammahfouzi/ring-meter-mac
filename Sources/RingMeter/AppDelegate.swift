@@ -84,12 +84,17 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
         let open = trayOpen
         glassView.maskImage = NSImage(size: size, flipped: false) { rect in
             NSColor.black.setFill()
-            // The widget sits at the top; the drop-down panel, when open, is a second rounded shape below it.
+            // The widget sits at the top; the drop-down panel, when open, is two more rounded shapes below it.
             let top = NSRect(x: 0, y: rect.height - widgetHeight, width: rect.width, height: widgetHeight)
             NSBezierPath(roundedRect: top, xRadius: radius, yRadius: radius).fill()
             if open {
-                let tray = NSRect(x: 0, y: 0, width: rect.width, height: trayHeight)
-                NSBezierPath(roundedRect: tray, xRadius: radius, yRadius: radius).fill()
+                // Two panels under the widget: RAM at the very bottom, CPU just above it.
+                let gap = WidgetLayout.trayGap * s
+                for index in 0..<2 {
+                    let y = CGFloat(index) * (trayHeight + gap)
+                    let tray = NSRect(x: 0, y: y, width: rect.width, height: trayHeight)
+                    NSBezierPath(roundedRect: tray, xRadius: radius, yRadius: radius).fill()
+                }
             }
             return true
         }

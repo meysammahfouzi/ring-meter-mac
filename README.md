@@ -23,10 +23,10 @@ and stay out of your way.
 - **Resizable** from 30% to 200% in the right-click menu (a checkmark shows the current size),
   or drag an edge for anything in between. Proportions stay locked, and the CPU / RAM labels
   grow when the widget is small so they stay readable.
-- **Top apps.** A small arrow on the bottom edge opens a drop-down panel with the three apps using
-  the most CPU and the most memory. The arrow turns amber or red when CPU or RAM runs high.
+- **Top apps.** A small arrow on the bottom edge opens two panels below the widget: the three apps using
+  the most CPU, and under it the three using the most memory. The arrow turns amber or red when CPU or RAM runs high.
   CPU is shown like Activity Monitor (100% = one full core), and helper processes are added
-  to their app. Nothing is measured while the panel is closed.
+  to their app. Nothing is measured while the panels are closed.
 - **Load colors.** The lit segments are blue, turn amber from 70% load and red from 90%.
 - **Glass background** (optional). A blurred, semi-transparent panel that shows what is behind it.
   It follows your light or dark appearance setting.
