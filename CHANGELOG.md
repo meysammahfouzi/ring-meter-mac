@@ -4,6 +4,10 @@ Hand-written, grouped under **Feature** / **Bug fix** / **Improvement**. Newest 
 
 ## [Unreleased]
 
+### Improvement
+
+- **Show** now has ticks: show this Mac, a remote machine, or both at once as two stacked widgets (#4).
+
 ## 1.1.0 - 2026-12-07
 
 ### Feature

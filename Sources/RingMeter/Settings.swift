@@ -10,7 +10,12 @@ final class AppSettings: ObservableObject {
         didSet { UserDefaults.standard.set(glass, forKey: "glass") }
     }
 
-    /// The `Host` alias from `~/.ssh/config` to show instead of this Mac (nil = this Mac).
+    /// Show this Mac's widget. Stays on whenever no remote machine is shown.
+    @Published var showLocal: Bool {
+        didSet { UserDefaults.standard.set(showLocal, forKey: "showLocal") }
+    }
+
+    /// The `Host` alias from `~/.ssh/config` to show instead of this Mac (nil = no remote widget).
     @Published var remoteHost: String? {
         didSet { UserDefaults.standard.set(remoteHost, forKey: "remoteHost") }
     }
@@ -18,5 +23,7 @@ final class AppSettings: ObservableObject {
     private init() {
         glass = UserDefaults.standard.bool(forKey: "glass")
         remoteHost = UserDefaults.standard.string(forKey: "remoteHost")
+        showLocal = UserDefaults.standard.object(forKey: "showLocal") as? Bool ?? true
+        if remoteHost == nil { showLocal = true }
     }
 }
