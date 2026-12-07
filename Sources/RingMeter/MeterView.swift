@@ -35,7 +35,7 @@ enum WidgetLayout {
     static let widget = CGSize(width: 338, height: 176)
     static let trayGap: CGFloat = 8
     /// Height of each of the two drop-down panels (CPU, then RAM).
-    static let trayHeight: CGFloat = 108
+    static let trayHeight: CGFloat = 120
     /// Extra window height needed while the drop-down panels are open.
     static var trayExtra: CGFloat { trayGap + trayHeight + trayGap + trayHeight }
 }
@@ -358,19 +358,19 @@ struct ProcessPanel: View {
 
     @Environment(\.widgetScale) private var widgetScale
 
-    private var textSize: CGFloat { legibleSize(12, scale: widgetScale, cap: 16) }
-    private var titleSize: CGFloat { legibleSize(10.5, scale: widgetScale, cap: 13) }
+    private var textSize: CGFloat { legibleSize(15, scale: widgetScale, cap: 18) }
+    private var titleSize: CGFloat { legibleSize(11.5, scale: widgetScale, cap: 14) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(title)
-                .font(.system(size: titleSize, weight: .semibold))
-                .tracking(1.2)
-                .foregroundColor(Color(hex: 0x8FA3B8))
+                .font(.system(size: titleSize, weight: .bold))
+                .tracking(1.4)
+                .foregroundColor(Color(hex: 0xA9BBCD))
             if rows.isEmpty {
                 Text("Measuring…")
                     .font(.system(size: textSize))
-                    .foregroundColor(Color(hex: 0x8FA3B8))
+                    .foregroundColor(Color(hex: 0xA9BBCD))
             } else {
                 ForEach(rows) { usage in
                     HStack(spacing: 8) {
@@ -380,15 +380,15 @@ struct ProcessPanel: View {
                         Spacer(minLength: 6)
                         Text(value(usage))
                             .monospacedDigit()
-                            .foregroundColor(Color(hex: 0xC3D2E0))
+                            .foregroundColor(Color(hex: 0xF3F8FF))
                     }
-                    .font(.system(size: textSize, weight: .medium))
+                    .font(.system(size: textSize, weight: .semibold))
                     .foregroundColor(Color(hex: 0xE8F1FB))
                 }
             }
         }
         .padding(.horizontal, 20)
-        .padding(.vertical, 12)
+        .padding(.vertical, 10)
         .frame(width: WidgetLayout.widget.width, height: WidgetLayout.trayHeight, alignment: .topLeading)
         .background(PanelBackground())
     }
