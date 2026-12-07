@@ -4,6 +4,10 @@ Hand-written, grouped under **Feature** / **Bug fix** / **Improvement**. Newest 
 
 ## [Unreleased]
 
+### Bug fix
+
+- Closing the top-apps panels with both machines shown no longer leaves them on screen and hides the remote widget; the window now resizes after the change has settled and SwiftUI is told to lay out again (#6).
+
 ## 1.2.0 - 2026-12-07
 
 ### Improvement

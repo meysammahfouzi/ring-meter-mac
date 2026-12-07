@@ -145,6 +145,8 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
         }
         setFrame(newFrame, display: true, animate: animate)
         updateGlassMask()
+        // Make SwiftUI lay out again for the new stack, in case it missed the resize.
+        contentView?.subviews.forEach { $0.needsLayout = true; $0.layoutSubtreeIfNeeded() }
     }
 
     override var canBecomeKey: Bool { false }
@@ -199,7 +201,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .store(in: &cancellables)
 
         // Stack this Mac's widget, its drop-down panels and the remote widget as they are switched on.
+        // @Published announces a change before it is stored, so wait one turn of the run loop:
+        // resizing the window (animated) in the middle of that left SwiftUI showing the old layout.
         Publishers.CombineLatest3(settings.$showLocal, settings.$remoteHost, monitor.$isOpen)
+            .receive(on: DispatchQueue.main)
             .sink { [weak panel] local, host, open in
                 panel?.setLayout(local: local, remote: host != nil, tray: open && local)
             }
