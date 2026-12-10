@@ -4,6 +4,10 @@ Hand-written, grouped under **Feature** / **Bug fix** / **Improvement**. Newest 
 
 ## [Unreleased]
 
+### Bug fix
+
+- A remote machine that can't be reached is no longer retried every few seconds. The wait doubles after each failed attempt (3, 6, 12 s and so on, up to 60 s) and goes back to 3 s as soon as a reading succeeds or you pick another host (#8).
+
 ## 1.2.1 - 2026-12-08
 
 ### Bug fix

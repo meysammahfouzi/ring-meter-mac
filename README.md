@@ -46,7 +46,8 @@ for a password. If the key needs a passphrase, load it into the agent first (`ss
 reads no keys and stores no secrets.
 
 Every 3 seconds it runs this one fixed command on the machine, over a connection that `ssh`
-keeps open (`ControlMaster`), so there is no new login each time:
+keeps open (`ControlMaster`), so there is no new login each time. While the machine can't be
+reached it waits longer after each failed attempt, up to a minute:
 
 ```sh
 head -n 1 /proc/stat; grep -E '^(MemTotal|MemAvailable):' /proc/meminfo

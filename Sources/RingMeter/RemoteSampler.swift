@@ -39,6 +39,13 @@ enum RemoteMath {
         return min(1, max(0, 1 - available / total))
     }
 
+    /// Seconds to wait before the next reading: 3, doubling with each further failure in a row,
+    /// up to a minute, so an unreachable machine's sshd log is not flooded.
+    static func retryDelay(failures: Int) -> TimeInterval {
+        let doublings = min(max(failures, 1), 6) - 1
+        return min(60, 3 * Double(1 << doublings))
+    }
+
     /// Maps a failed ssh run to what the widget shows.
     static func failureState(exitCode: Int32, stderr: String, timedOut: Bool) -> RemoteSampler.State {
         if timedOut { return .timedOut }
@@ -103,12 +110,15 @@ final class RemoteSampler: ObservableObject {
     }
 
     private func loop() async {
+        var failures = 0   // in a row; a new host starts a new loop, so it starts from zero
         while !Task.isCancelled {
             guard let host else { return }
             let outcome = await Self.sample(host: host)
             if Task.isCancelled || host != self.host { return }
             apply(outcome)
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            if case .failed = outcome { failures += 1 } else { failures = 0 }
+            let delay = RemoteMath.retryDelay(failures: failures)
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
         }
     }
 
