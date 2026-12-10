@@ -54,9 +54,9 @@ head -n 1 /proc/stat; grep -E '^(MemTotal|MemAvailable):' /proc/meminfo
 
 CPU is the busy share between two readings; RAM is `1 - MemAvailable / MemTotal`. Output and host
 names are never logged. When there is no fresh reading the rings show a status instead of old
-numbers: *No host*, *Connecting*, *Offline*, *Auth failed* or *Timed out*. While the machine
-can't be reached, the app waits longer after each failed attempt, up to a minute. Only Linux
-machines work for now.
+numbers: *No host*, *Connecting*, *Offline*, *Auth failed* or *Timed out*. While readings
+fail, the app waits longer after each attempt, up to a minute; untick and re-tick the host to
+retry at once. Only Linux machines work for now.
 
 ## Requirements
 
