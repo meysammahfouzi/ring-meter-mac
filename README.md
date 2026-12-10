@@ -46,8 +46,7 @@ for a password. If the key needs a passphrase, load it into the agent first (`ss
 reads no keys and stores no secrets.
 
 Every 3 seconds it runs this one fixed command on the machine, over a connection that `ssh`
-keeps open (`ControlMaster`), so there is no new login each time. While the machine can't be
-reached it waits longer after each failed attempt, up to a minute:
+keeps open (`ControlMaster`), so there is no new login each time:
 
 ```sh
 head -n 1 /proc/stat; grep -E '^(MemTotal|MemAvailable):' /proc/meminfo
@@ -55,8 +54,9 @@ head -n 1 /proc/stat; grep -E '^(MemTotal|MemAvailable):' /proc/meminfo
 
 CPU is the busy share between two readings; RAM is `1 - MemAvailable / MemTotal`. Output and host
 names are never logged. When there is no fresh reading the rings show a status instead of old
-numbers: *No host*, *Connecting*, *Offline*, *Auth failed* or *Timed out*. Only Linux machines
-work for now.
+numbers: *No host*, *Connecting*, *Offline*, *Auth failed* or *Timed out*. While the machine
+can't be reached, the app waits longer after each failed attempt, up to a minute. Only Linux
+machines work for now.
 
 ## Requirements
 
