@@ -75,6 +75,25 @@ struct MiniWindowTests {
         #expect(panel.frame.width == 169)
     }
 
+    @Test func aFrameSavedInTheOtherFormIsRestoredAtTheRightSize() {
+        let name = "RingMeterTests.\(UUID().uuidString)"
+        defer { NSWindow.removeFrame(usingName: name) }
+        FloatingPanel(widget: .local, scale: 0.4, compact: false).saveFrame(usingName: name)
+        let panel = FloatingPanel(widget: .local, scale: 0.4, compact: true)
+        panel.restorePosition(name: name) {}
+        #expect(panel.frame.size == CompactLayout.size)
+    }
+
+    @Test func anInheritedPositionIsForgottenByItsOldName() {
+        let old = "RingMeterTests.\(UUID().uuidString)", new = old + ".remote"
+        defer { [old, new].forEach { NSWindow.removeFrame(usingName: $0) } }
+        FloatingPanel(widget: .local, scale: 1, compact: false).saveFrame(usingName: old)
+        var placed = false
+        FloatingPanel(widget: .remote, scale: 1, compact: false).restorePosition(name: new, legacy: old) { placed = true }
+        #expect(!placed)
+        #expect(!FloatingPanel(widget: .local, scale: 1, compact: false).setFrameUsingName(old))
+    }
+
     @Test func theTrayGrowsOnlyTheFullWidgetAndClosesWhenMinimized() {
         let panel = FloatingPanel(widget: .local, scale: 1, compact: false)
         panel.setFrameOrigin(NSPoint(x: 400, y: 600))

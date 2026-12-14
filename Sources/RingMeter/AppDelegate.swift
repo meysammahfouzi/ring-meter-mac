@@ -216,6 +216,21 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
         state.isHovering = newFrame.contains(NSEvent.mouseLocation)
     }
 
+    /// Puts the window back where it was saved under `name` (or under `legacy`, which is then
+    /// forgotten so no other widget lands on the same spot), else calls `place`. Keeps saving there.
+    func restorePosition(name: String, legacy: String? = nil, otherwise place: () -> Void) {
+        if !setFrameUsingName(name) {
+            if let legacy, setFrameUsingName(legacy) {
+                NSWindow.removeFrame(usingName: legacy)
+            } else {
+                place()
+            }
+        }
+        setFrameAutosaveName(name)
+        // After the autosave name, which puts the saved frame back, whatever form it was saved in.
+        setScale(chosenScale, animate: false)
+    }
+
     /// Opens or closes the drop-down panels by growing or shrinking the window downward.
     func setTray(open: Bool) {
         let open = open && !isCompact
@@ -346,10 +361,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         hosting.sizingOptions = []   // the window decides the size, not the SwiftUI content
         panel.install(content: hosting)
-        place(panel)
-        panel.setFrameAutosaveName(frameName(widget))
-        // After the autosave name, which puts the saved frame back, whatever form it was saved in.
-        panel.setScale(panel.chosenScale, animate: false)
+        // Before 1.3 there was one window, which held the remote widget alone if this Mac was hidden.
+        panel.restorePosition(name: frameName(widget),
+                              legacy: widget == .remote && !settings.showLocal ? legacyName : nil) {
+            place(panel)
+        }
         panel.setGlass(settings.glass)
         panel.orderFrontRegardless()
 
@@ -363,14 +379,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return panel
     }
 
-    /// Restores the widget's last position. A new remote widget goes under this Mac's,
-    /// and a new first widget in the top-right corner.
+    /// A new remote widget goes under this Mac's, and a new first widget in the top-right corner.
     private func place(_ panel: FloatingPanel) {
-        // Before 1.3 there was one window, which held the remote widget alone if this Mac was hidden.
-        let inherits = panel.widget == .remote && !settings.showLocal
-        if panel.setFrameUsingName(frameName(panel.widget)) || (inherits && panel.setFrameUsingName(legacyName)) {
-            return
-        }
         guard let visible = NSScreen.main?.visibleFrame else { return }
         if panel.widget == .remote, let local = panels[.local] {
             let gap = WidgetLayout.trayGap * local.scale
