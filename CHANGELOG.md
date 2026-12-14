@@ -4,6 +4,8 @@ Hand-written, grouped under **Feature** / **Bug fix** / **Improvement**. Newest 
 
 ## [Unreleased]
 
+## 1.3.0 - 2026-12-14
+
 ### Feature
 
 - Pointing at a widget shows a red cross that closes it (or quits, if it is the only one) and a **−** that minimizes it to two vertical CPU and RAM bars. Pointing at the bars slides the percentages out on both sides and the remote machine's name below, with buttons to expand or close. Each widget remembers whether it is minimized, and the bars are at the widget's size until resized themselves (#10).

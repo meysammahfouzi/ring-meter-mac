@@ -15,6 +15,10 @@ and stay out of your way.
   </tr>
 </table>
 
+Minimized, a widget is two vertical bars; pointing at them slides the percentages out on both sides.
+
+<img src="docs/ringmeter-minimized.png" width="390" alt="Minimized widget: two vertical bars, and the same hovered with percentages at the sides">
+
 ## Features
 
 - **Always on top.** Floats above other windows, on every Space and over full-screen apps.
@@ -33,8 +37,9 @@ and stay out of your way.
 - **Close and minimize.** Point at a widget for a red cross (close it, or quit if it is the only
   one) and **−**, which minimizes it to two vertical CPU and RAM bars with the same load colors.
   Point at the bars and the percentages slide out on both sides (for a remote machine, its host
-  name below), with buttons to expand or close. Each widget remembers its position and whether it is minimized. The bars are at the
-  widget's size until you give them their own in the same **Size** menu.
+  name below), with buttons to expand or close. Each widget remembers its
+  position and whether it is minimized. The bars are at the widget's size until you give them
+  their own in the same **Size** menu.
 - **No Dock icon, no menu bar item.** Right-click the widget to change the size, switch the glass
   background on or off, or quit.
 
