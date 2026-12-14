@@ -2,15 +2,16 @@ import SwiftUI
 
 /// Sizes and places for the minimized widget, in widget points at 100%, top-left origin.
 enum CompactLayout {
-    static let size = CGSize(width: 96, height: 176)
+    static let width: CGFloat = 96
     static let cornerRadius: CGFloat = 20
 
-    static let valueTop: CGFloat = 38
+    static let valueTop: CGFloat = 46
     static let valueHeight: CGFloat = 14
-    static let barTop: CGFloat = 52
+    static let barTop: CGFloat = 10
     static let labelGap: CGFloat = 2
     static let labelHeight: CGFloat = 16
     static let hostHeight: CGFloat = 13
+    static let bottomInset: CGFloat = 8
     static let columnWidth: CGFloat = 36
     static let columnSpacing: CGFloat = 6
 
@@ -24,6 +25,13 @@ enum CompactLayout {
         CGFloat(segmentCount) * segmentSize.height + CGFloat(segmentCount - 1) * segmentGap + 2 * trackPadding
     }
 
+    /// Just the bars and their labels; a remote widget has a row more, for the host's name.
+    /// The buttons and percentages shown on hover lie over the bars.
+    static func size(for widget: Module) -> CGSize {
+        let height = barTop + barHeight + labelGap + labelHeight + (widget == .remote ? hostHeight : 0) + bottomInset
+        return CGSize(width: width, height: height.rounded(.up))
+    }
+
     static func litCount(value: Double) -> Int {
         Int((min(1, max(0, value)) * Double(segmentCount)).rounded())
     }
@@ -31,7 +39,7 @@ enum CompactLayout {
     /// Where the hover buttons go: first "expand", then "close".
     static func buttonFrames(scale: CGFloat) -> [CGRect] {
         let d = HoverControlLayout.diameter(scale: scale)
-        return [-16, 16].map { CGRect(x: size.width / 2 + $0 - d / 2, y: 21 - d / 2, width: d, height: d) }
+        return [-16, 16].map { CGRect(x: width / 2 + $0 - d / 2, y: 21 - d / 2, width: d, height: d) }
     }
 }
 
@@ -55,12 +63,9 @@ struct CompactView: View {
     private var ram: Double { widget == .remote ? remote.ram : sampler.ram }
 
     var body: some View {
-        ZStack(alignment: .top) {
+        let size = CompactLayout.size(for: widget)
+        return ZStack(alignment: .top) {
             Color.clear
-            values
-                .frame(height: CompactLayout.valueHeight)
-                .padding(.top, CompactLayout.valueTop)
-                .reveal(window.isHovering)
             VStack(spacing: 0) {
                 HStack(spacing: CompactLayout.columnSpacing) {
                     column("CPU", value: cpu)
@@ -72,13 +77,17 @@ struct CompactView: View {
                         .foregroundColor(ink.soft)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .frame(width: CompactLayout.size.width - 12, height: CompactLayout.hostHeight)
+                        .frame(width: CompactLayout.width - 12, height: CompactLayout.hostHeight)
                         .opacity(window.isHovering ? 1 : 0)
                 }
             }
             .padding(.top, CompactLayout.barTop)
+            values
+                .frame(height: CompactLayout.valueHeight)
+                .padding(.top, CompactLayout.valueTop)
+                .reveal(window.isHovering)
         }
-        .frame(width: CompactLayout.size.width, height: CompactLayout.size.height)
+        .frame(width: size.width, height: size.height)
         .background(PanelBackground(cornerRadius: CompactLayout.cornerRadius))
         .overlay(alignment: .topLeading) { buttons }
     }
@@ -88,21 +97,23 @@ struct CompactView: View {
             HStack(spacing: CompactLayout.columnSpacing) {
                 ForEach(Array([cpu, ram].enumerated()), id: \.offset) { _, value in
                     Text("\(Int((min(1, max(0, value)) * 100).rounded()))%")
+                        .modifier(ValueBacking())
                         .frame(width: CompactLayout.columnWidth)
                 }
             }
             .font(.system(size: textSize, weight: .bold))
             .monospacedDigit()
-            .foregroundColor(ink.strong)
+            .foregroundColor(Color(hex: 0xE8F1FB))
             .lineLimit(1)
             .minimumScaleFactor(0.6)
         } else {
             Text(status.text)
                 .font(.system(size: textSize * 0.9, weight: .bold))
-                .foregroundColor(ink.soft)
+                .foregroundColor(Color(hex: 0xE8F1FB))
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
-                .frame(width: CompactLayout.size.width - 8)
+                .modifier(ValueBacking())
+                .frame(width: CompactLayout.width - 8)
         }
     }
 
@@ -147,5 +158,15 @@ struct CompactView: View {
                 .offset(x: frames[1].minX, y: frames[1].minY)
         }
         .allowsHitTesting(window.isHovering)
+    }
+}
+
+/// A dark pill behind a reading, so it can be read on top of lit segments.
+private struct ValueBacking: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 3)
+            .padding(.vertical, 1)
+            .background(Capsule().fill(Color.black.opacity(0.75)))
     }
 }

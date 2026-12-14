@@ -20,7 +20,7 @@ In `Sources/RingMeter/Reveal.swift`, applied with `.reveal(shown, order:, from:)
 | Expand and close on a minimized widget | expand 0, close 1 |
 | Percentages (or status) on a minimized widget | 0 |
 
-The host's name under a minimized remote widget appears without animation.
+Percentages and buttons lie over the bars. The host's name under a minimized remote widget appears without animation.
 
 **Reduce Motion** (macOS setting): no growing or sliding, only the fade.
 

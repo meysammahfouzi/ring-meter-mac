@@ -70,7 +70,7 @@ struct ScaledMeter: View {
     private var trayOpen: Bool { widget == .local && monitor.isOpen && !compact }
 
     private var baseSize: CGSize {
-        compact ? CompactLayout.size
+        compact ? CompactLayout.size(for: widget)
             : CGSize(width: WidgetLayout.widget.width, height: WidgetLayout.height(trayOpen: trayOpen))
     }
     private let sizes: [Double] = [0.3, 0.4, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0]

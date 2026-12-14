@@ -67,7 +67,7 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
 
     /// Size at 100% in the current state.
     private var currentBase: NSSize {
-        isCompact ? CompactLayout.size
+        isCompact ? CompactLayout.size(for: widget)
             : NSSize(width: WidgetLayout.widget.width, height: WidgetLayout.height(trayOpen: trayOpen))
     }
 
@@ -86,7 +86,7 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
         isCompact = compact
         fullScale = scale
         self.smallScale = smallScale
-        let base = compact ? CompactLayout.size : WidgetLayout.widget
+        let base = compact ? CompactLayout.size(for: widget) : WidgetLayout.widget
         let size = compact ? smallScale : scale
         super.init(
             contentRect: NSRect(origin: .zero, size: NSSize(width: base.width * size, height: base.height * size)),
@@ -141,7 +141,7 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
         guard size.width > 0, size.height > 0 else { return }
         let s = scale
         let radius = (isCompact ? CompactLayout.cornerRadius : 24) * s
-        let heights = isCompact ? [CompactLayout.size.height * s]
+        let heights = isCompact ? [CompactLayout.size(for: widget).height * s]
             : ([WidgetLayout.widget.height] + (trayOpen ? [WidgetLayout.trayHeight, WidgetLayout.trayHeight] : []))
                 .map { $0 * s }
         let gap = WidgetLayout.trayGap * s

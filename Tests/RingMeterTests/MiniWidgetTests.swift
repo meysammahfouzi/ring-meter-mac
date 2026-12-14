@@ -5,9 +5,9 @@ import Testing
 
 @MainActor
 struct MiniLayoutTests {
-    @Test(arguments: [0.25, 0.4, 1.0, 3.0])
-    func theTwoButtonsFitInsideTheSmallShape(scale: Double) {
-        let size = CompactLayout.size
+    @Test(arguments: Module.allCases, [0.25, 0.4, 1.0, 3.0])
+    func theTwoButtonsFitInsideTheSmallShape(widget: Module, scale: Double) {
+        let size = CompactLayout.size(for: widget)
         let corner = CompactLayout.cornerRadius
         let frames = CompactLayout.buttonFrames(scale: scale)
         #expect(frames.count == 2)
@@ -21,12 +21,15 @@ struct MiniLayoutTests {
         #expect(!frames[0].intersects(frames[1]))
     }
 
-    @Test func theRowsStackInsideThePanel() {
-        #expect(CompactLayout.valueTop < CompactLayout.barTop)
-        // The bars, their labels and the host's name, with a little room at the bottom.
-        let bottom = CompactLayout.barTop + CompactLayout.barHeight + CompactLayout.labelGap
-            + CompactLayout.labelHeight + CompactLayout.hostHeight
-        #expect(bottom <= CompactLayout.size.height - 2)
+    /// No room is kept for what only shows on hover: the bars start at the top.
+    @Test(arguments: Module.allCases)
+    func theBarsFillThePanel(widget: Module) {
+        let rows = CompactLayout.barHeight + CompactLayout.labelGap + CompactLayout.labelHeight
+            + (widget == .remote ? CompactLayout.hostHeight : 0)
+        let margin = CompactLayout.size(for: widget).height - rows
+        #expect(CompactLayout.barTop <= 12)
+        #expect(margin - CompactLayout.barTop >= 6 && margin - CompactLayout.barTop <= 10)
+        #expect(CompactLayout.valueTop + CompactLayout.valueHeight < CompactLayout.barTop + CompactLayout.barHeight)
     }
 
     @Test func aBarLightsFromTheBottomInProportion() {
@@ -59,7 +62,7 @@ struct MiniWindowTests {
         panel.setFrameOrigin(NSPoint(x: visible.minX + 20, y: visible.minY + 200))
         let full = panel.frame
         panel.setCompact(true)
-        #expect(panel.frame.size == CompactLayout.size)
+        #expect(panel.frame.size == CompactLayout.size(for: .local))
         #expect(panel.frame.maxX == full.maxX)
         #expect(panel.frame.maxY == full.maxY)
         #expect(panel.sizeKey == "scale.compact")
@@ -72,7 +75,7 @@ struct MiniWindowTests {
         let panel = FloatingPanel(widget: .remote, scale: 0.5, compact: true)
         #expect(panel.sizeKey == "scale.remote.compact")
         panel.setScale(2, animate: false)
-        #expect(panel.frame.width == CompactLayout.size.width * 2)
+        #expect(panel.frame.width == CompactLayout.width * 2)
         panel.setCompact(false)
         #expect(panel.frame.width == 169)
     }
@@ -83,7 +86,7 @@ struct MiniWindowTests {
         FloatingPanel(widget: .local, scale: 0.4, compact: false).saveFrame(usingName: name)
         let panel = FloatingPanel(widget: .local, scale: 0.4, compact: true)
         panel.restorePosition(name: name) {}
-        #expect(panel.frame.size == CompactLayout.size)
+        #expect(panel.frame.size == CompactLayout.size(for: .local))
     }
 
     @Test func anInheritedPositionIsForgottenByItsOldName() {
@@ -102,9 +105,9 @@ struct MiniWindowTests {
         panel.setTray(open: true)
         #expect(panel.frame.height == WidgetLayout.height(trayOpen: true))
         panel.setCompact(true)
-        #expect(panel.frame.size == CompactLayout.size)
+        #expect(panel.frame.size == CompactLayout.size(for: .local))
         panel.setTray(open: true)
-        #expect(panel.frame.size == CompactLayout.size)
+        #expect(panel.frame.size == CompactLayout.size(for: .local))
     }
 }
 
@@ -138,7 +141,7 @@ struct MiniRenderTests {
 
     /// Whether the close button's red is there, a little off its middle to miss the white cross.
     private func showsCross(_ image: NSBitmapImageRep, panel: FloatingPanel, compact: Bool) -> Bool {
-        let width = compact ? CompactLayout.size.width : WidgetLayout.widget.width
+        let width = compact ? CompactLayout.width : WidgetLayout.widget.width
         let d = HoverControlLayout.diameter(scale: 1)
         let frame = compact
             ? CompactLayout.buttonFrames(scale: 1)[1]
