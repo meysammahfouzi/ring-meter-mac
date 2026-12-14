@@ -54,9 +54,9 @@ struct MiniWindowTests {
     @Test(arguments: [0.4, 1.0, 2.0])
     func theSmallFormHasItsOwnSizeAndStaysAtTheTopRight(scale: Double) {
         let panel = FloatingPanel(widget: .local, scale: scale, compact: false)
-        // Inside whatever screen there is (CI's is small), so nothing gets nudged back onto it.
+        // Inside whatever screen there is (CI's is small), with room below for the taller bars.
         let visible = NSScreen.main?.visibleFrame ?? .zero
-        panel.setFrameOrigin(NSPoint(x: visible.minX + 20, y: visible.minY + 20))
+        panel.setFrameOrigin(NSPoint(x: visible.minX + 20, y: visible.minY + 200))
         let full = panel.frame
         panel.setCompact(true)
         #expect(panel.frame.size == CompactLayout.size)
