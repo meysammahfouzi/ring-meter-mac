@@ -50,13 +50,17 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
     /// The sizes the user picked (1 = 100%) for the two forms. Kept apart from the frame,
     /// which is rounded to whole points and would drift with every switch.
     private var fullScale: CGFloat
-    private var smallScale: CGFloat
+    /// Nil until the bars are resized themselves; until then they follow the full size.
+    private var smallScale: CGFloat?
 
-    /// The picked size of the form now showing.
+    /// The size of the form now showing.
     private(set) var chosenScale: CGFloat {
-        get { isCompact ? smallScale : fullScale }
+        get { isCompact ? smallScale ?? fullScale : fullScale }
         set { if isCompact { smallScale = newValue } else { fullScale = newValue } }
     }
+
+    /// The size to save for the form now showing: nil if the user never picked one.
+    var pickedScale: CGFloat? { isCompact ? smallScale : fullScale }
 
     /// Where the picked size of the form now showing is saved.
     var sizeKey: String { FloatingPanel.sizeKey(widget, compact: isCompact) }
@@ -81,13 +85,13 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
     /// Follows the mouse entering and leaving this window.
     var state: WindowState { container.state }
 
-    init(widget: Module, scale: CGFloat, smallScale: CGFloat = 1, compact: Bool) {
+    init(widget: Module, scale: CGFloat, smallScale: CGFloat? = nil, compact: Bool) {
         self.widget = widget
         isCompact = compact
         fullScale = scale
         self.smallScale = smallScale
         let base = compact ? CompactLayout.size(for: widget) : WidgetLayout.widget
-        let size = compact ? smallScale : scale
+        let size = compact ? smallScale ?? scale : scale
         super.init(
             contentRect: NSRect(origin: .zero, size: NSSize(width: base.width * size, height: base.height * size)),
             styleMask: [.borderless, .nonactivatingPanel, .resizable],
@@ -174,11 +178,15 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
     /// Current size as a multiple of the base size (1 = 100%).
     var scale: CGFloat { frame.width / currentBase.width }
 
-    /// Resizes to a multiple of the base size, keeping the top-left corner in place.
+    /// The user picked a size for the form now showing.
     func setScale(_ requested: CGFloat, animate: Bool = true) {
+        chosenScale = min(3, max(0.25, requested))
+        resize(to: chosenScale, animate: animate)
+    }
+
+    /// Resizes to a multiple of the base size, keeping the top-left corner in place.
+    private func resize(to scale: CGFloat, animate: Bool) {
         let base = currentBase
-        let scale = min(3, max(0.25, requested))
-        chosenScale = scale
         let newSize = NSSize(width: base.width * scale, height: base.height * scale)
         var newFrame = frame
         newFrame.origin.y += frame.height - newSize.height
@@ -228,7 +236,7 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
         }
         setFrameAutosaveName(name)
         // After the autosave name, which puts the saved frame back, whatever form it was saved in.
-        setScale(chosenScale, animate: false)
+        resize(to: chosenScale, animate: false)
     }
 
     /// Opens or closes the drop-down panels by growing or shrinking the window downward.
@@ -348,7 +356,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let panel = FloatingPanel(
             widget: widget,
             scale: scale,
-            smallScale: storedScale(FloatingPanel.sizeKey(widget, compact: true)) ?? 1,
+            smallScale: storedScale(FloatingPanel.sizeKey(widget, compact: true)),
             compact: settings.compact.contains(widget)
         )
         let hosting = NSHostingView(
@@ -373,8 +381,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         sizeSavers[widget] = NotificationCenter.default
             .publisher(for: NSWindow.didResizeNotification, object: panel)
             .sink { [weak panel] _ in
-                guard let panel, panel.isVisible else { return }
-                UserDefaults.standard.set(Double(panel.chosenScale), forKey: panel.sizeKey)
+                guard let panel, panel.isVisible, let scale = panel.pickedScale else { return }
+                UserDefaults.standard.set(Double(scale), forKey: panel.sizeKey)
             }
         return panel
     }

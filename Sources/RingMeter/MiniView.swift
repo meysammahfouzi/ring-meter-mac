@@ -6,11 +6,11 @@ enum CompactLayout {
     static let cornerRadius: CGFloat = 20
 
     static let valueTop: CGFloat = 46
-    static let valueHeight: CGFloat = 14
+    static let valueHeight: CGFloat = 22
     static let barTop: CGFloat = 10
     static let labelGap: CGFloat = 2
-    static let labelHeight: CGFloat = 16
-    static let hostHeight: CGFloat = 13
+    static let labelHeight: CGFloat = 20
+    static let hostHeight: CGFloat = 17
     static let bottomInset: CGFloat = 8
     static let columnWidth: CGFloat = 36
     static let columnSpacing: CGFloat = 6
@@ -56,7 +56,7 @@ struct CompactView: View {
     @Environment(\.widgetScale) private var widgetScale
 
     private var ink: Ink { .current(glass: settings.glass, scheme: scheme) }
-    private var textSize: CGFloat { legibleSize(11, scale: widgetScale, cap: 13) }
+    private var textSize: CGFloat { legibleSize(11, scale: widgetScale, cap: 17) }
     private var status: RemoteSampler.State { widget == .remote ? remote.state : .live }
     private var live: Bool { status == .live }
     private var cpu: Double { widget == .remote ? remote.cpu : sampler.cpu }
@@ -135,6 +135,8 @@ struct CompactView: View {
             )
             Text(label)
                 .font(.system(size: textSize, weight: .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .foregroundColor(ink.soft)
                 .frame(height: CompactLayout.labelHeight)
         }

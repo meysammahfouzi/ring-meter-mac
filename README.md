@@ -33,8 +33,8 @@ and stay out of your way.
 - **Close and minimize.** Point at a widget for a red cross (close it, or quit if it is the only
   one) and **−**, which minimizes it to two vertical CPU and RAM bars with the same load colors.
   Point at the bars for the percentages, the host name of a remote machine, and buttons to expand
-  or close. Each widget remembers its position and whether it is minimized. The bars keep their
-  own size, set in the same **Size** menu.
+  or close. Each widget remembers its position and whether it is minimized. The bars are at the
+  widget's size until you give them their own in the same **Size** menu.
 - **No Dock icon, no menu bar item.** Right-click the widget to change the size, switch the glass
   background on or off, or quit.
 

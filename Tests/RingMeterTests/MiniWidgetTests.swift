@@ -55,20 +55,30 @@ struct MiniLayoutTests {
 @MainActor
 struct MiniWindowTests {
     @Test(arguments: [0.4, 1.0, 2.0])
-    func theSmallFormHasItsOwnSizeAndStaysAtTheTopRight(scale: Double) {
+    func theSmallFormStartsAtTheFullSizeAndStaysAtTheTopRight(scale: Double) {
         let panel = FloatingPanel(widget: .local, scale: scale, compact: false)
         // Inside whatever screen there is (CI's is small), with room below for the taller bars.
         let visible = NSScreen.main?.visibleFrame ?? .zero
         panel.setFrameOrigin(NSPoint(x: visible.minX + 20, y: visible.minY + 200))
         let full = panel.frame
         panel.setCompact(true)
-        #expect(panel.frame.size == CompactLayout.size(for: .local))
+        #expect(abs(panel.frame.width - CompactLayout.width * scale) < 1)
         #expect(panel.frame.maxX == full.maxX)
         #expect(panel.frame.maxY == full.maxY)
         #expect(panel.sizeKey == "scale.compact")
+        #expect(panel.pickedScale == nil)   // nothing was picked, so nothing to save
         panel.setCompact(false)
         #expect(abs(panel.frame.width - full.width) < 1)
         #expect(panel.sizeKey == "scale")
+    }
+
+    @Test func untilTheBarsAreResizedTheyFollowTheFullSize() {
+        let panel = FloatingPanel(widget: .local, scale: 1, compact: false)
+        panel.setCompact(true)
+        panel.setCompact(false)
+        panel.setScale(0.5, animate: false)
+        panel.setCompact(true)
+        #expect(panel.frame.width == CompactLayout.width * 0.5)
     }
 
     @Test func resizingTheBarsLeavesTheFullWidgetAlone() {
@@ -76,6 +86,7 @@ struct MiniWindowTests {
         #expect(panel.sizeKey == "scale.remote.compact")
         panel.setScale(2, animate: false)
         #expect(panel.frame.width == CompactLayout.width * 2)
+        #expect(panel.pickedScale == 2)
         panel.setCompact(false)
         #expect(panel.frame.width == 169)
     }
@@ -86,7 +97,8 @@ struct MiniWindowTests {
         FloatingPanel(widget: .local, scale: 0.4, compact: false).saveFrame(usingName: name)
         let panel = FloatingPanel(widget: .local, scale: 0.4, compact: true)
         panel.restorePosition(name: name) {}
-        #expect(panel.frame.size == CompactLayout.size(for: .local))
+        #expect(abs(panel.frame.width - CompactLayout.width * 0.4) < 1)
+        #expect(panel.pickedScale == nil)
     }
 
     @Test func anInheritedPositionIsForgottenByItsOldName() {
