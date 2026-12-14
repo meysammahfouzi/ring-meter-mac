@@ -30,16 +30,22 @@ and stay out of your way.
 - **Load colors.** The lit segments are blue, turn amber from 70% load and red from 90%.
 - **Glass background** (optional). A blurred, semi-transparent panel that shows what is behind it.
   It follows your light or dark appearance setting.
+- **Close and minimize.** Point at a widget for a red cross (close it, or quit if it is the only
+  one) and **−**, which minimizes it to two vertical CPU and RAM bars with the same load colors.
+  Point at the bars for the percentages, the host name of a remote machine, and buttons to expand
+  or close. Each widget remembers its position and whether it is minimized. The bars keep their
+  own size, set in the same **Size** menu.
 - **No Dock icon, no menu bar item.** Right-click the widget to change the size, switch the glass
   background on or off, or quit.
 
 ## Remote machine
 
 Right-click and use **Show** to tick **This Mac**, one remote machine, or both. With both ticked
-you get two widgets stacked: this Mac's on top and a copy for the remote machine below it. At
-least one stays ticked. The remote list is the `Host` aliases in your `~/.ssh/config` (patterns
+you get two widgets: this Mac's and a copy for the remote machine, placed below it the first
+time. Each is its own window, so you can move and resize them separately. At least one stays
+ticked. The remote list is the `Host` aliases in your `~/.ssh/config` (patterns
 such as `Host *` are skipped, and `Include` lines are not followed). The choice is remembered.
-The top-apps arrow belongs to this Mac's widget and opens its two panels right under it.
+The top-apps arrow belongs to this Mac's full widget and opens its two panels right under it.
 
 The system `ssh` does the login with your own config and agent, in batch mode, so it never asks
 for a password. If the key needs a passphrase, load it into the agent first (`ssh-add`). The app
@@ -77,6 +83,9 @@ launches it. After that you can start it from Spotlight by typing "RingMeter".
 
 For a quick test without installing, run `swift run -c release`.
 
+Run the tests with `swift test`. With only the Command Line Tools (no Xcode), it needs the
+framework paths given in [CLAUDE.md](CLAUDE.md).
+
 The app is signed only on your own machine, so the first time you open a copy that was
 downloaded or moved, macOS may warn about an unidentified developer. Right-click the app and
 choose **Open** once to allow it.
@@ -93,14 +102,19 @@ choose **Open** once to allow it.
 ```
 Sources/RingMeter/
   App.swift            entry point (accessory app, no Dock icon)
-  AppDelegate.swift    floating panel, sizing, glass blur layer
+  AppDelegate.swift    one floating panel per widget, sizing, hover, glass blur layer
   MeterView.swift      the gauges, size menu and glass styling
+  MiniView.swift       the minimized form: two vertical bars
+  HoverControls.swift  the close, minimize and expand buttons
+  Reveal.swift         the pop-in animation on hover
   SystemSampler.swift  CPU, memory and swap sampling
   ProcessMonitor.swift  top CPU and memory apps for the drop-down panel
   RemoteSampler.swift  runs ssh on a timer, parses /proc/stat and /proc/meminfo
   SSHConfig.swift      reads Host aliases from ~/.ssh/config
-  Settings.swift       remembered settings (glass on/off, remote host)
+  Settings.swift       remembered settings (glass, shown and minimized widgets, remote host)
 Resources/icon_1024.png  app icon source, turned into an .icns by build.sh
+Tests/RingMeterTests/    unit and offscreen rendering tests
+docs/ANIMATIONS.md       everything that moves or fades
 build.sh                 build, bundle, install and launch
 ```
 

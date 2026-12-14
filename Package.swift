@@ -8,6 +8,11 @@ let package = Package(
         .executableTarget(
             name: "RingMeter",
             path: "Sources/RingMeter"
+        ),
+        .testTarget(
+            name: "RingMeterTests",
+            dependencies: ["RingMeter"],
+            path: "Tests/RingMeterTests"
         )
     ]
 )

@@ -1,0 +1,137 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import RingMeter
+
+@MainActor
+struct MiniLayoutTests {
+    @Test(arguments: [0.25, 0.4, 1.0, 3.0])
+    func theTwoButtonsFitInsideTheSmallShape(scale: Double) {
+        let size = CompactLayout.size
+        let corner = CompactLayout.cornerRadius
+        let frames = CompactLayout.buttonFrames(scale: scale)
+        #expect(frames.count == 2)
+        for frame in frames {
+            let dx = max(0, corner - frame.midX, frame.midX - (size.width - corner))
+            let dy = max(0, corner - frame.midY, frame.midY - (size.height - corner))
+            #expect(hypot(dx, dy) + frame.width / 2 <= corner)
+            #expect(CGRect(origin: .zero, size: size).contains(frame))
+            #expect(frame.maxY <= CompactLayout.valueTop)   // clear of the percentages
+        }
+        #expect(!frames[0].intersects(frames[1]))
+    }
+
+    @Test func theRowsStackInsideThePanel() {
+        #expect(CompactLayout.valueTop < CompactLayout.barTop)
+        // The bars, their labels and the host's name, with a little room at the bottom.
+        let bottom = CompactLayout.barTop + CompactLayout.barHeight + CompactLayout.labelGap
+            + CompactLayout.labelHeight + CompactLayout.hostHeight
+        #expect(bottom <= CompactLayout.size.height - 2)
+    }
+
+    @Test func aBarLightsFromTheBottomInProportion() {
+        #expect(CompactLayout.litCount(value: 0) == 0)
+        #expect(CompactLayout.litCount(value: 0.5) == CompactLayout.segmentCount / 2)
+        #expect(CompactLayout.litCount(value: 1.7) == CompactLayout.segmentCount)
+    }
+
+    /// The corner buttons of the full widget must stay off the RAM ring's pills.
+    @Test(arguments: [0.25, 0.4, 1.0, 3.0])
+    func cornerButtonsStayOffTheRamRing(scale: Double) {
+        let d = HoverControlLayout.diameter(scale: scale)
+        let ringCenter = CGPoint(x: 250, y: 88)
+        for index in 0..<2 {
+            let x = WidgetLayout.widget.width - HoverControlLayout.trailingInset - d / 2
+                - CGFloat(index) * (d + HoverControlLayout.spacing)
+            let y = HoverControlLayout.topInset + d / 2
+            #expect(hypot(x - ringCenter.x, y - ringCenter.y) - d / 2 >= 61.5)
+        }
+    }
+}
+
+@MainActor
+struct MiniWindowTests {
+    @Test(arguments: [0.4, 1.0, 2.0])
+    func theSmallFormHasItsOwnSizeAndStaysAtTheTopRight(scale: Double) {
+        let panel = FloatingPanel(widget: .local, scale: scale, compact: false)
+        panel.setFrameOrigin(NSPoint(x: 400, y: 300))
+        let full = panel.frame
+        panel.setCompact(true)
+        #expect(panel.frame.size == CompactLayout.size)
+        #expect(panel.frame.maxX == full.maxX)
+        #expect(panel.frame.maxY == full.maxY)
+        #expect(panel.sizeKey == "scale.compact")
+        panel.setCompact(false)
+        #expect(abs(panel.frame.width - full.width) < 1)
+        #expect(panel.sizeKey == "scale")
+    }
+
+    @Test func resizingTheBarsLeavesTheFullWidgetAlone() {
+        let panel = FloatingPanel(widget: .remote, scale: 0.5, compact: true)
+        #expect(panel.sizeKey == "scale.remote.compact")
+        panel.setScale(2, animate: false)
+        #expect(panel.frame.width == CompactLayout.size.width * 2)
+        panel.setCompact(false)
+        #expect(panel.frame.width == 169)
+    }
+
+    @Test func theTrayGrowsOnlyTheFullWidgetAndClosesWhenMinimized() {
+        let panel = FloatingPanel(widget: .local, scale: 1, compact: false)
+        panel.setFrameOrigin(NSPoint(x: 400, y: 600))
+        panel.setTray(open: true)
+        #expect(panel.frame.height == WidgetLayout.height(trayOpen: true))
+        panel.setCompact(true)
+        #expect(panel.frame.size == CompactLayout.size)
+        panel.setTray(open: true)
+        #expect(panel.frame.size == CompactLayout.size)
+    }
+}
+
+/// Draws each widget for real, so a view that is missing something it needs fails here.
+@MainActor
+struct MiniRenderTests {
+    private func render(widget: Module, compact: Bool, hovering: Bool) -> (FloatingPanel, NSBitmapImageRep) {
+        let settings = freshSettings(remote: "box")
+        settings.setCompact(widget, compact)
+        let panel = FloatingPanel(widget: widget, scale: 1, compact: compact)
+        let host = NSHostingView(rootView: ScaledMeter(widget: widget)
+            .environmentObject(settings)
+            .environmentObject(SystemSampler())
+            .environmentObject(ProcessMonitor())
+            .environmentObject(RemoteSampler())
+            .environmentObject(panel.state))
+        host.sizingOptions = []
+        panel.install(content: host)
+        panel.alphaValue = 0.01   // on screen, so it draws as it does for real
+        panel.orderFrontRegardless()
+        panel.state.isHovering = hovering
+        RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+        host.layoutSubtreeIfNeeded()
+        let image = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+        host.cacheDisplay(in: host.bounds, to: image)
+        panel.close()
+        return (panel, image)
+    }
+
+    /// Whether the close button's red is there, a little off its middle to miss the white cross.
+    private func showsCross(_ image: NSBitmapImageRep, panel: FloatingPanel, compact: Bool) -> Bool {
+        let width = compact ? CompactLayout.size.width : WidgetLayout.widget.width
+        let d = HoverControlLayout.diameter(scale: 1)
+        let frame = compact
+            ? CompactLayout.buttonFrames(scale: 1)[1]
+            : CGRect(x: width - HoverControlLayout.trailingInset - d, y: HoverControlLayout.topInset,
+                     width: d, height: d)
+        let perPoint = Double(image.pixelsWide) / width
+        let color = image.colorAt(x: Int((frame.midX - frame.width * 0.3) * perPoint),
+                                  y: Int(frame.midY * perPoint))!.usingColorSpace(.sRGB)!
+        return color.redComponent > 0.6 && color.greenComponent < 0.45
+    }
+
+    @Test(arguments: Module.allCases, [false, true])
+    func theCrossShowsOnlyWhileThePointerIsThere(widget: Module, compact: Bool) {
+        let (idlePanel, idle) = render(widget: widget, compact: compact, hovering: false)
+        #expect(!showsCross(idle, panel: idlePanel, compact: compact))
+        let (hoverPanel, hover) = render(widget: widget, compact: compact, hovering: true)
+        #expect(showsCross(hover, panel: hoverPanel, compact: compact))
+    }
+}

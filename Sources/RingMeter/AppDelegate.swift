@@ -2,27 +2,73 @@ import AppKit
 import SwiftUI
 import Combine
 
+/// What a widget's view needs to know about its window.
+@MainActor
+final class WindowState: ObservableObject {
+    /// Whether the mouse is over the window.
+    @Published var isHovering = false
+    /// The right-click menu's size choice, for this window.
+    var onPickSize: ((CGFloat) -> Void)?
+}
+
+/// Reports when the mouse enters or leaves. SwiftUI's `onHover` is not enough here:
+/// the app is never active and its windows never become key, so tracking must be "always".
+private final class HoverTrackingView: NSView {
+    let state = WindowState()
+    private var area: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        // Added once: with .inVisibleRect it follows the view's size by itself, and replacing
+        // it while the pointer is inside would lose the "mouse exited".
+        guard area == nil else { return }
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self
+        )
+        addTrackingArea(area)
+        self.area = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { state.isHovering = true }
+    override func mouseExited(with event: NSEvent) { state.isHovering = false }
+}
+
 /// Borderless, always-on-top panel that can be dragged by its background
 /// and never steals focus from the app you are working in.
 final class FloatingPanel: NSPanel, NSWindowDelegate {
-    /// Size of the widget at 100%.
-    static let baseSize = WidgetLayout.widget
+    /// The widget this window shows. Each one moves and resizes on its own.
+    let widget: Module
 
-    /// Which panels are stacked in the window: this Mac's widget, its drop-down list of top apps
-    /// (when open) and the remote machine's widget. The window is taller the more there are.
-    private var showLocal = true
-    private var showRemote = false
-    private var trayOpen = false
+    /// Whether the widget is in its small form.
+    private(set) var isCompact: Bool
 
-    /// Heights (at 100%) of the stacked panels, top to bottom.
-    private var rows: [CGFloat] {
-        WidgetLayout.rows(local: showLocal, remote: showRemote, tray: trayOpen)
+    /// Whether the drop-down list of top apps is open under the widget.
+    private(set) var trayOpen = false
+
+    /// The sizes the user picked (1 = 100%) for the two forms. Kept apart from the frame,
+    /// which is rounded to whole points and would drift with every switch.
+    private var fullScale: CGFloat
+    private var smallScale: CGFloat
+
+    /// The picked size of the form now showing.
+    private(set) var chosenScale: CGFloat {
+        get { isCompact ? smallScale : fullScale }
+        set { if isCompact { smallScale = newValue } else { fullScale = newValue } }
+    }
+
+    /// Where the picked size of the form now showing is saved.
+    var sizeKey: String { FloatingPanel.sizeKey(widget, compact: isCompact) }
+
+    static func sizeKey(_ widget: Module, compact: Bool) -> String {
+        (widget == .local ? "scale" : "scale.remote") + (compact ? ".compact" : "")
     }
 
     /// Size at 100% in the current state.
     private var currentBase: NSSize {
-        NSSize(width: WidgetLayout.widget.width,
-               height: WidgetLayout.stackHeight(local: showLocal, remote: showRemote, tray: trayOpen))
+        isCompact ? CompactLayout.size
+            : NSSize(width: WidgetLayout.widget.width, height: WidgetLayout.height(trayOpen: trayOpen))
     }
 
     /// Blurs whatever is behind the widget. Only visible in glass mode.
@@ -30,15 +76,20 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
 
     /// Holds the blur layer at the back and the SwiftUI widget in front.
     /// (The blur layer is hidden when glass is off, so it must not be the parent of the widget.)
-    private let container = NSView()
+    private let container = HoverTrackingView()
 
-    init(scale: CGFloat) {
-        let base = FloatingPanel.baseSize
+    /// Follows the mouse entering and leaving this window.
+    var state: WindowState { container.state }
+
+    init(widget: Module, scale: CGFloat, smallScale: CGFloat = 1, compact: Bool) {
+        self.widget = widget
+        isCompact = compact
+        fullScale = scale
+        self.smallScale = smallScale
+        let base = compact ? CompactLayout.size : WidgetLayout.widget
+        let size = compact ? smallScale : scale
         super.init(
-            contentRect: NSRect(
-                origin: .zero,
-                size: NSSize(width: base.width * scale, height: base.height * scale)
-            ),
+            contentRect: NSRect(origin: .zero, size: NSSize(width: base.width * size, height: base.height * size)),
             styleMask: [.borderless, .nonactivatingPanel, .resizable],
             backing: .buffered,
             defer: false
@@ -51,7 +102,10 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
         hasShadow = true
         isMovableByWindowBackground = true
         hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        allowsToolTipsWhenApplicationIsInactive = true
         delegate = self
+        state.onPickSize = { [weak self] size in self?.setScale(size) }
 
         // The glass follows the system appearance: light glass in light mode, dark glass in dark mode.
         glassView.material = .popover
@@ -81,13 +135,15 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
         invalidateShadow()
     }
 
-    /// Rounds the blur to the widget's corners (24 pt at 100%).
+    /// Rounds the blur to the corners of the widget and of the drop-down panels under it.
     private func updateGlassMask() {
         let size = glassView.bounds.size
         guard size.width > 0, size.height > 0 else { return }
         let s = scale
-        let radius = 24 * s
-        let heights = rows.map { $0 * s }
+        let radius = (isCompact ? CompactLayout.cornerRadius : 24) * s
+        let heights = isCompact ? [CompactLayout.size.height * s]
+            : ([WidgetLayout.widget.height] + (trayOpen ? [WidgetLayout.trayHeight, WidgetLayout.trayHeight] : []))
+                .map { $0 * s }
         let gap = WidgetLayout.trayGap * s
         glassView.maskImage = NSImage(size: size, flipped: false) { rect in
             NSColor.black.setFill()
@@ -103,6 +159,7 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
     }
 
     func windowDidResize(_ notification: Notification) {
+        if inLiveResize { chosenScale = scale }
         updateGlassMask()
     }
 
@@ -115,12 +172,13 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
     }
 
     /// Current size as a multiple of the base size (1 = 100%).
-    var scale: CGFloat { frame.width / FloatingPanel.baseSize.width }
+    var scale: CGFloat { frame.width / currentBase.width }
 
     /// Resizes to a multiple of the base size, keeping the top-left corner in place.
     func setScale(_ requested: CGFloat, animate: Bool = true) {
         let base = currentBase
         let scale = min(3, max(0.25, requested))
+        chosenScale = scale
         let newSize = NSSize(width: base.width * scale, height: base.height * scale)
         var newFrame = frame
         newFrame.origin.y += frame.height - newSize.height
@@ -128,24 +186,57 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
         setFrame(newFrame, display: true, animate: animate)
     }
 
-    /// Changes which panels are stacked, growing or shrinking the window downward.
-    func setLayout(local: Bool, remote: Bool, tray: Bool, animate: Bool = false) {
-        guard (local, remote, tray) != (showLocal, showRemote, trayOpen) else { return }
+    /// Switches between the full and small form. The top-right corner stays put,
+    /// so the button just clicked stays near the pointer.
+    func setCompact(_ compact: Bool) {
+        guard compact != isCompact else { return }
+        isCompact = compact
+        trayOpen = false
+        let scale = chosenScale   // the new form's size
+        let size = NSSize(width: currentBase.width * scale, height: currentBase.height * scale)
+        var newFrame = NSRect(x: frame.maxX - size.width, y: frame.maxY - size.height,
+                              width: size.width, height: size.height)
+        if let visible = (screen ?? NSScreen.main)?.visibleFrame {
+            newFrame.origin.x = max(visible.minX, min(newFrame.minX, visible.maxX - size.width))
+            newFrame.origin.y = max(visible.minY, newFrame.minY)
+        }
+        let appears = isVisible && alphaValue == 1
+        if appears { alphaValue = 0 }
+        setFrame(newFrame, display: true)
+        relayout()
+        invalidateShadow()
+        if appears {
+            // The new form fades in rather than jumping into place.
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.25
+                animator().alphaValue = 1
+            }
+        }
+        // A window that shrank away from the pointer gets no "mouse exited".
+        state.isHovering = newFrame.contains(NSEvent.mouseLocation)
+    }
+
+    /// Opens or closes the drop-down panels by growing or shrinking the window downward.
+    func setTray(open: Bool) {
+        let open = open && !isCompact
+        guard open != trayOpen else { return }
         let s = scale
-        let grows = WidgetLayout.stackHeight(local: local, remote: remote, tray: tray) > currentBase.height
-        showLocal = local
-        showRemote = remote
-        trayOpen = tray
+        trayOpen = open
         let newSize = NSSize(width: frame.width, height: currentBase.height * s)
         var newFrame = frame
         newFrame.origin.y += frame.height - newSize.height   // keep the widget where it is
         newFrame.size = newSize
-        if grows, let visible = (screen ?? NSScreen.main)?.visibleFrame, newFrame.minY < visible.minY {
+        if open, let visible = (screen ?? NSScreen.main)?.visibleFrame, newFrame.minY < visible.minY {
             newFrame.origin.y = visible.minY                 // near the bottom of the screen: slide up to fit
         }
-        setFrame(newFrame, display: true, animate: animate)
+        setFrame(newFrame, display: true)
+        relayout()
+        if open && isVisible { orderFrontRegardless() }      // over a widget placed under this one
+    }
+
+    private func relayout() {
         updateGlassMask()
-        // Make SwiftUI lay out again for the new stack, in case it missed the resize.
+        // Make SwiftUI lay out again for the new shape, in case it missed the resize.
         contentView?.subviews.forEach { $0.needsLayout = true; $0.layoutSubtreeIfNeeded() }
     }
 
@@ -159,55 +250,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let settings = AppSettings.shared
     private let monitor = ProcessMonitor()
     private let remote = RemoteSampler()
-    private var panel: FloatingPanel?
+    /// One floating window per shown widget.
+    private var panels: [Module: FloatingPanel] = [:]
+    private var sizeSavers: [Module: AnyCancellable] = [:]
     private var cancellables = Set<AnyCancellable>()
 
-    private let panelName = "RingMeterPanel"
+    /// This Mac keeps the name the single window used, so it stays where it was.
+    private let legacyName = "RingMeterPanel"
+
+    private func frameName(_ widget: Module) -> String {
+        widget == .local ? legacyName : legacyName + ".remote"
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         sampler.start()
-
-        let stored = UserDefaults.standard.object(forKey: "scale") as? Double ?? 1
-        let scale = CGFloat(min(3, max(0.25, stored)))
-
-        let panel = FloatingPanel(scale: scale)
-        let hosting = NSHostingView(
-            rootView: ScaledMeter()
-                .environmentObject(sampler)
-                .environmentObject(settings)
-                .environmentObject(monitor)
-                .environmentObject(remote)
-        )
-        hosting.sizingOptions = []   // the window decides the size, not the SwiftUI content
-        panel.install(content: hosting)
-
-        // Restore the last position, or start in the top-right corner.
-        if panel.setFrameUsingName(panelName) {
-            panel.setScale(scale, animate: false)
-        } else if let screen = NSScreen.main {
-            let visible = screen.visibleFrame
-            panel.setFrameOrigin(NSPoint(
-                x: visible.maxX - panel.frame.width - 24,
-                y: visible.maxY - panel.frame.height - 24
-            ))
-        }
-        panel.setFrameAutosaveName(panelName)
-        panel.orderFrontRegardless()
-        self.panel = panel
+        syncPanels(animate: false)
 
         // Apply the saved glass choice now, and again whenever it changes.
         settings.$glass
-            .sink { [weak panel] glass in panel?.setGlass(glass) }
+            .sink { [weak self] glass in self?.panels.values.forEach { $0.setGlass(glass) } }
             .store(in: &cancellables)
 
-        // Stack this Mac's widget, its drop-down panels and the remote widget as they are switched on.
-        // @Published announces a change before it is stored, so wait one turn of the run loop:
-        // resizing the window (animated) in the middle of that left SwiftUI showing the old layout.
-        Publishers.CombineLatest3(settings.$showLocal, settings.$remoteHost, monitor.$isOpen)
+        // Open or close windows as this Mac and the remote machine are switched on or off.
+        // (@Published announces a change before it is stored, so act on the next turn.)
+        Publishers.CombineLatest(settings.$showLocal, settings.$remoteHost)
+            .dropFirst()
             .receive(on: DispatchQueue.main)
-            .sink { [weak panel] local, host, open in
-                panel?.setLayout(local: local, remote: host != nil, tray: open && local)
+            .sink { [weak self] _ in self?.syncPanels() }
+            .store(in: &cancellables)
+
+        // Shrink or grow widgets as they are minimized or expanded.
+        settings.$compact
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] compact in
+                guard let self else { return }
+                // The list of top apps belongs to the full widget.
+                if compact.contains(.local) { self.monitor.isOpen = false }
+                for (widget, panel) in self.panels { panel.setCompact(compact.contains(widget)) }
             }
+            .store(in: &cancellables)
+
+        monitor.$isOpen
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] open in self?.panels[.local]?.setTray(open: open) }
             .store(in: &cancellables)
 
         // Read the remote machine whenever one is chosen.
@@ -216,22 +302,111 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.remote.configure(host: host, active: host != nil)
             }
             .store(in: &cancellables)
+    }
 
-        // The list of top apps belongs to this Mac's widget, so it closes when that is hidden.
-        settings.$showLocal
-            .sink { [weak self] local in
-                if !local { self?.monitor.isOpen = false }
-            }
-            .store(in: &cancellables)
+    /// Makes the set of open windows match the shown widgets.
+    private func syncPanels(animate: Bool = true) {
+        let shown = settings.widgets
+        for (widget, panel) in panels where !shown.contains(widget) {
+            panels[widget] = nil
+            sizeSavers[widget] = nil
+            if widget == .local { monitor.isOpen = false }
+            fadeOutAndClose(panel)
+        }
+        for widget in shown where panels[widget] == nil {
+            let panel = makePanel(for: widget)
+            panels[widget] = panel
+            if animate { fadeIn(panel) }
+        }
+    }
+
+    private func storedScale(_ key: String) -> CGFloat? {
+        (UserDefaults.standard.object(forKey: key) as? Double).map { CGFloat(min(3, max(0.25, $0))) }
+    }
+
+    private func makePanel(for widget: Module) -> FloatingPanel {
+        // A remote widget that was never resized starts at this Mac's size, and keeps it.
+        let fullKey = FloatingPanel.sizeKey(widget, compact: false)
+        let scale = storedScale(fullKey) ?? storedScale("scale") ?? 1
+        UserDefaults.standard.set(Double(scale), forKey: fullKey)
+
+        let panel = FloatingPanel(
+            widget: widget,
+            scale: scale,
+            smallScale: storedScale(FloatingPanel.sizeKey(widget, compact: true)) ?? 1,
+            compact: settings.compact.contains(widget)
+        )
+        let hosting = NSHostingView(
+            rootView: ScaledMeter(widget: widget)
+                .environmentObject(sampler)
+                .environmentObject(settings)
+                .environmentObject(monitor)
+                .environmentObject(remote)
+                .environmentObject(panel.state)
+        )
+        hosting.sizingOptions = []   // the window decides the size, not the SwiftUI content
+        panel.install(content: hosting)
+        place(panel)
+        panel.setFrameAutosaveName(frameName(widget))
+        // After the autosave name, which puts the saved frame back, whatever form it was saved in.
+        panel.setScale(panel.chosenScale, animate: false)
+        panel.setGlass(settings.glass)
+        panel.orderFrontRegardless()
 
         // Remember the size the user picked (menu or edge drag).
-        NotificationCenter.default
+        sizeSavers[widget] = NotificationCenter.default
             .publisher(for: NSWindow.didResizeNotification, object: panel)
             .sink { [weak panel] _ in
                 guard let panel, panel.isVisible else { return }
-                UserDefaults.standard.set(Double(panel.scale), forKey: "scale")
+                UserDefaults.standard.set(Double(panel.chosenScale), forKey: panel.sizeKey)
             }
-            .store(in: &cancellables)
+        return panel
+    }
+
+    /// Restores the widget's last position. A new remote widget goes under this Mac's,
+    /// and a new first widget in the top-right corner.
+    private func place(_ panel: FloatingPanel) {
+        // Before 1.3 there was one window, which held the remote widget alone if this Mac was hidden.
+        let inherits = panel.widget == .remote && !settings.showLocal
+        if panel.setFrameUsingName(frameName(panel.widget)) || (inherits && panel.setFrameUsingName(legacyName)) {
+            return
+        }
+        guard let visible = NSScreen.main?.visibleFrame else { return }
+        if panel.widget == .remote, let local = panels[.local] {
+            let gap = WidgetLayout.trayGap * local.scale
+            let below = local.frame.minY - gap - panel.frame.height
+            panel.setFrameOrigin(NSPoint(
+                x: local.frame.maxX - panel.frame.width,
+                y: below < visible.minY ? local.frame.maxY + gap : below
+            ))
+        } else {
+            panel.setFrameOrigin(NSPoint(
+                x: visible.maxX - panel.frame.width - 24,
+                y: visible.maxY - panel.frame.height - 24
+            ))
+        }
+    }
+
+    private static let fadeDuration: TimeInterval = 0.18
+
+    private func fadeIn(_ panel: NSPanel) {
+        panel.alphaValue = 0
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Self.fadeDuration
+            panel.animator().alphaValue = 1
+        }
+    }
+
+    private func fadeOutAndClose(_ panel: NSPanel) {
+        // Give up the saved-position name now, so a widget reopened during the fade can take it.
+        panel.setFrameAutosaveName("")
+        panel.ignoresMouseEvents = true
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = Self.fadeDuration
+            panel.animator().alphaValue = 0
+        }, completionHandler: {
+            panel.close()
+        })
     }
 
     func applicationWillTerminate(_ notification: Notification) {

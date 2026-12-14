@@ -4,6 +4,14 @@ Hand-written, grouped under **Feature** / **Bug fix** / **Improvement**. Newest 
 
 ## [Unreleased]
 
+### Feature
+
+- Pointing at a widget shows a red cross that closes it (or quits, if it is the only one) and a **−** that minimizes it to two vertical CPU and RAM bars. Pointing at the bars shows the percentages, the remote machine's name, and buttons to expand or close. Each widget remembers whether it is minimized, and the bars keep their own size (#10).
+
+### Improvement
+
+- This Mac and the remote machine are now separate windows, each moved and resized on its own (#10).
+
 ## 1.2.2 - 2026-12-10
 
 ### Bug fix
