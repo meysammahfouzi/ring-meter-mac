@@ -15,7 +15,12 @@ jobs:
     if: ${{ !contains(github.event.pull_request.labels.*.name, 'ci-blocked') }}
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      # This repository uses SHA-256 object names, which actions/checkout can't fetch.
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
       - name: Build (release)
         run: swift build -c release
       - name: Unit tests
