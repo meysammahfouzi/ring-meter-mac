@@ -6,7 +6,14 @@ import Combine
 @MainActor
 final class WindowState: ObservableObject {
     /// Whether the mouse is over the window.
-    @Published var isHovering = false
+    @Published var isHovering = false {
+        didSet { onHoverChange?(isHovering) }
+    }
+    /// Told once the new value is in place. (A `$isHovering` subscriber is told before, and resizing
+    /// the window from there redraws the widget with the old value.)
+    var onHoverChange: ((Bool) -> Void)?
+    /// Set while a minimized widget shows its readings around it.
+    @Published var wings: WingLayout?
     /// The right-click menu's size choice, for this window.
     var onPickSize: ((CGFloat) -> Void)?
 }
@@ -53,6 +60,21 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
     /// Nil until the bars are resized themselves; until then they follow the full size.
     private var smallScale: CGFloat?
 
+    /// Whether there is a reading to show (always, for this Mac).
+    var isLive = true {
+        didSet {
+            guard isLive != oldValue, state.wings != nil else { return }
+            collapse()
+            expand()
+        }
+    }
+
+    /// Whether the main mouse button is held. Tests replace it, so a click elsewhere can't sway them.
+    var isMouseDown: () -> Bool = { NSEvent.pressedMouseButtons & 1 != 0 }
+
+    /// Where the position is saved. Not the window's autosave name, which would also save the wings.
+    private var frameName: String?
+
     /// The size of the form now showing.
     private(set) var chosenScale: CGFloat {
         get { isCompact ? smallScale ?? fullScale : fullScale }
@@ -71,7 +93,7 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
 
     /// Size at 100% in the current state.
     private var currentBase: NSSize {
-        isCompact ? CompactLayout.size(for: widget)
+        isCompact ? state.wings?.size ?? CompactLayout.size
             : NSSize(width: WidgetLayout.widget.width, height: WidgetLayout.height(trayOpen: trayOpen))
     }
 
@@ -90,7 +112,7 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
         isCompact = compact
         fullScale = scale
         self.smallScale = smallScale
-        let base = compact ? CompactLayout.size(for: widget) : WidgetLayout.widget
+        let base = compact ? CompactLayout.size : WidgetLayout.widget
         let size = compact ? smallScale ?? scale : scale
         super.init(
             contentRect: NSRect(origin: .zero, size: NSSize(width: base.width * size, height: base.height * size)),
@@ -110,6 +132,9 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
         allowsToolTipsWhenApplicationIsInactive = true
         delegate = self
         state.onPickSize = { [weak self] size in self?.setScale(size) }
+        state.onHoverChange = { [weak self] hovering in
+            if hovering { self?.expand() } else { self?.collapse() }
+        }
 
         // The glass follows the system appearance: light glass in light mode, dark glass in dark mode.
         glassView.material = .popover
@@ -139,31 +164,102 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
         invalidateShadow()
     }
 
-    /// Rounds the blur to the corners of the widget and of the drop-down panels under it.
+    /// Rounds the blur to the corners of the widget and of whatever is shown around it.
     private func updateGlassMask() {
         let size = glassView.bounds.size
         guard size.width > 0, size.height > 0 else { return }
         let s = scale
-        let radius = (isCompact ? CompactLayout.cornerRadius : 24) * s
-        let heights = isCompact ? [CompactLayout.size(for: widget).height * s]
-            : ([WidgetLayout.widget.height] + (trayOpen ? [WidgetLayout.trayHeight, WidgetLayout.trayHeight] : []))
-                .map { $0 * s }
-        let gap = WidgetLayout.trayGap * s
+        // Rounded shapes in widget points at 100%, top-left origin.
+        let shapes: [(CGRect, CGFloat)]
+        if let wings = state.wings {
+            shapes = [(wings.panel, CompactLayout.cornerRadius)]
+                + wings.parts.dropFirst().map { ($0, WingLayout.cornerRadius) }
+        } else if isCompact {
+            shapes = [(CGRect(origin: .zero, size: CompactLayout.size), CompactLayout.cornerRadius)]
+        } else {
+            let widget = CGRect(origin: .zero, size: WidgetLayout.widget)
+            let trays = (0..<(trayOpen ? 2 : 0)).map { index in
+                CGRect(x: 0, y: widget.maxY + WidgetLayout.trayGap
+                           + CGFloat(index) * (WidgetLayout.trayHeight + WidgetLayout.trayGap),
+                       width: widget.width, height: WidgetLayout.trayHeight)
+            }
+            shapes = ([widget] + trays).map { ($0, 24) }
+        }
         glassView.maskImage = NSImage(size: size, flipped: false) { rect in
             NSColor.black.setFill()
-            // One rounded shape per stacked panel, first one at the top.
-            var top = rect.height
-            for height in heights {
-                let panel = NSRect(x: 0, y: top - height, width: rect.width, height: height)
-                NSBezierPath(roundedRect: panel, xRadius: radius, yRadius: radius).fill()
-                top -= height + gap
+            for (shape, radius) in shapes {
+                let flipped = NSRect(x: shape.minX * s, y: rect.height - shape.maxY * s,
+                                     width: shape.width * s, height: shape.height * s)
+                NSBezierPath(roundedRect: flipped, xRadius: radius * s, yRadius: radius * s).fill()
             }
             return true
         }
     }
 
+    /// The window without what is shown around a minimized widget on hover.
+    var restFrame: NSRect {
+        guard let wings = state.wings else { return frame }
+        let s = scale
+        return NSRect(x: frame.minX + (wings.panel.minX * s).rounded(),
+                      y: frame.minY + ((wings.size.height - wings.panel.maxY) * s).rounded(),
+                      width: frame.width - ((wings.size.width - wings.panel.width) * s).rounded(),
+                      height: frame.height - ((wings.size.height - wings.panel.height) * s).rounded())
+    }
+
+    /// Makes room around a minimized widget for its readings; the bars stay where they are.
+    private func expand() {
+        // Not while something is being dragged across it.
+        guard isCompact, state.wings == nil, !isMouseDown() else { return }
+        let rest = frame
+        let s = scale
+        let visible = (screen ?? NSScreen.main)?.visibleFrame
+        var side = WingLayout.Side.both
+        var hostAbove = false
+        if let visible {
+            if rest.maxX + WingLayout.reach * s > visible.maxX {
+                side = .left
+            } else if rest.minX - WingLayout.reach * s < visible.minX {
+                side = .right
+            }
+            hostAbove = rest.minY - (WingLayout.hostHeight(live: isLive) + WingLayout.gap) * s < visible.minY
+        }
+        let wings = WingLayout(widget: widget, live: isLive, side: side, hostAbove: hostAbove, scale: s)
+        state.wings = wings
+        setFrame(NSRect(x: rest.minX - (wings.panel.minX * s).rounded(),
+                        y: rest.minY - ((wings.size.height - wings.panel.maxY) * s).rounded(),
+                        width: rest.width + ((wings.size.width - wings.panel.width) * s).rounded(),
+                        height: rest.height + ((wings.size.height - wings.panel.height) * s).rounded()),
+                 display: true)
+        updateGlassMask()
+        invalidateShadow()
+    }
+
+    func collapse() {
+        guard state.wings != nil else { return }
+        let rest = restFrame
+        state.wings = nil
+        setFrame(rest, display: true)
+        savePosition()   // it may have been dragged meanwhile
+        updateGlassMask()
+        invalidateShadow()
+    }
+
+    private func savePosition() {
+        if let frameName, state.wings == nil { saveFrame(usingName: frameName) }
+    }
+
+    /// Stops saving the position, so a widget reopened during the fade-out can take it over.
+    func forgetPosition() {
+        frameName = nil
+    }
+
+    func windowDidMove(_ notification: Notification) {
+        savePosition()
+    }
+
     func windowDidResize(_ notification: Notification) {
         if inLiveResize { chosenScale = scale }
+        savePosition()
         updateGlassMask()
     }
 
@@ -176,10 +272,14 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
     }
 
     /// Current size as a multiple of the base size (1 = 100%).
-    var scale: CGFloat { frame.width / currentBase.width }
+    var scale: CGFloat {
+        if !inLiveResize, let wings = state.wings { return wings.scale }
+        return frame.width / currentBase.width
+    }
 
     /// The user picked a size for the form now showing.
     func setScale(_ requested: CGFloat, animate: Bool = true) {
+        collapse()
         chosenScale = min(3, max(0.25, requested))
         resize(to: chosenScale, animate: animate)
     }
@@ -198,6 +298,7 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
     /// so the button just clicked stays near the pointer.
     func setCompact(_ compact: Bool) {
         guard compact != isCompact else { return }
+        collapse()
         isCompact = compact
         trayOpen = false
         let scale = chosenScale   // the new form's size
@@ -234,9 +335,10 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
                 place()
             }
         }
-        setFrameAutosaveName(name)
-        // After the autosave name, which puts the saved frame back, whatever form it was saved in.
+        frameName = name
+        // The saved frame may be of the other form.
         resize(to: chosenScale, animate: false)
+        savePosition()
     }
 
     /// Opens or closes the drop-down panels by growing or shrinking the window downward.
@@ -319,6 +421,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] open in self?.panels[.local]?.setTray(open: open) }
             .store(in: &cancellables)
 
+        remote.$state
+            .sink { [weak self] state in self?.panels[.remote]?.isLive = state == .live }
+            .store(in: &cancellables)
+
         // Read the remote machine whenever one is chosen.
         settings.$remoteHost
             .sink { [weak self] host in
@@ -370,6 +476,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hosting.sizingOptions = []   // the window decides the size, not the SwiftUI content
         panel.install(content: hosting)
         // Before 1.3 there was one window, which held the remote widget alone if this Mac was hidden.
+        if widget == .remote { panel.isLive = remote.state == .live }
         panel.restorePosition(name: frameName(widget),
                               legacy: widget == .remote && !settings.showLocal ? legacyName : nil) {
             place(panel)
@@ -415,9 +522,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func fadeOutAndClose(_ panel: NSPanel) {
-        // Give up the saved-position name now, so a widget reopened during the fade can take it.
-        panel.setFrameAutosaveName("")
+    private func fadeOutAndClose(_ panel: FloatingPanel) {
+        panel.collapse()
+        panel.forgetPosition()
         panel.ignoresMouseEvents = true
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = Self.fadeDuration
@@ -428,6 +535,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // What is shown around a widget on hover is not part of its saved place.
+        panels.values.forEach { $0.collapse() }
         remote.shutdown()
     }
 

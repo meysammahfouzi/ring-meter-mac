@@ -5,12 +5,9 @@ enum CompactLayout {
     static let width: CGFloat = 96
     static let cornerRadius: CGFloat = 20
 
-    static let valueTop: CGFloat = 46
-    static let valueHeight: CGFloat = 22
     static let barTop: CGFloat = 10
     static let labelGap: CGFloat = 2
     static let labelHeight: CGFloat = 20
-    static let hostHeight: CGFloat = 17
     static let bottomInset: CGFloat = 8
     static let columnWidth: CGFloat = 36
     static let columnSpacing: CGFloat = 6
@@ -25,11 +22,10 @@ enum CompactLayout {
         CGFloat(segmentCount) * segmentSize.height + CGFloat(segmentCount - 1) * segmentGap + 2 * trackPadding
     }
 
-    /// Just the bars and their labels; a remote widget has a row more, for the host's name.
-    /// The buttons and percentages shown on hover lie over the bars.
-    static func size(for widget: Module) -> CGSize {
-        let height = barTop + barHeight + labelGap + labelHeight + (widget == .remote ? hostHeight : 0) + bottomInset
-        return CGSize(width: width, height: height.rounded(.up))
+    /// Just the bars and their labels. The buttons lie over the bars, and the readings
+    /// slide out beside the panel (see `WingLayout`).
+    static var size: CGSize {
+        CGSize(width: width, height: (barTop + barHeight + labelGap + labelHeight + bottomInset).rounded(.up))
     }
 
     static func litCount(value: Double) -> Int {
@@ -43,8 +39,8 @@ enum CompactLayout {
     }
 }
 
-/// The small form of a widget: CPU and RAM as two vertical bars. Pointing at it shows the
-/// percentages (or why there are none), the host's name, and buttons to expand or close.
+/// The small form of a widget: CPU and RAM as two vertical bars, with buttons to expand or
+/// close on hover.
 struct CompactView: View {
     let widget: Module
 
@@ -63,58 +59,14 @@ struct CompactView: View {
     private var ram: Double { widget == .remote ? remote.ram : sampler.ram }
 
     var body: some View {
-        let size = CompactLayout.size(for: widget)
-        return ZStack(alignment: .top) {
-            Color.clear
-            VStack(spacing: 0) {
-                HStack(spacing: CompactLayout.columnSpacing) {
-                    column("CPU", value: cpu)
-                    column("RAM", value: ram)
-                }
-                if widget == .remote {
-                    Text(settings.remoteHost ?? "")
-                        .font(.system(size: textSize * 0.85, weight: .semibold))
-                        .foregroundColor(ink.soft)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .frame(width: CompactLayout.width - 12, height: CompactLayout.hostHeight)
-                        .opacity(window.isHovering ? 1 : 0)
-                }
-            }
-            .padding(.top, CompactLayout.barTop)
-            values
-                .frame(height: CompactLayout.valueHeight)
-                .padding(.top, CompactLayout.valueTop)
-                .reveal(window.isHovering)
+        HStack(spacing: CompactLayout.columnSpacing) {
+            column("CPU", value: cpu)
+            column("RAM", value: ram)
         }
-        .frame(width: size.width, height: size.height)
+        .padding(.top, CompactLayout.barTop)
+        .frame(width: CompactLayout.size.width, height: CompactLayout.size.height, alignment: .top)
         .background(PanelBackground(cornerRadius: CompactLayout.cornerRadius))
         .overlay(alignment: .topLeading) { buttons }
-    }
-
-    @ViewBuilder private var values: some View {
-        if live {
-            HStack(spacing: CompactLayout.columnSpacing) {
-                ForEach(Array([cpu, ram].enumerated()), id: \.offset) { _, value in
-                    Text("\(Int((min(1, max(0, value)) * 100).rounded()))%")
-                        .modifier(ValueBacking())
-                        .frame(width: CompactLayout.columnWidth)
-                }
-            }
-            .font(.system(size: textSize, weight: .bold))
-            .monospacedDigit()
-            .foregroundColor(Color(hex: 0xE8F1FB))
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
-        } else {
-            Text(status.text)
-                .font(.system(size: textSize * 0.9, weight: .bold))
-                .foregroundColor(Color(hex: 0xE8F1FB))
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .modifier(ValueBacking())
-                .frame(width: CompactLayout.width - 8)
-        }
     }
 
     private func column(_ label: String, value: Double) -> some View {
@@ -163,12 +115,140 @@ struct CompactView: View {
     }
 }
 
-/// A dark pill behind a reading, so it can be read on top of lit segments.
-private struct ValueBacking: ViewModifier {
-    func body(content: Content) -> some View {
-        content
+/// Where the readings slide out to around the minimized widget: CPU on its left, RAM on its
+/// right and, for a remote machine, the host's name below. Widget points at 100%, top-left origin.
+struct WingLayout: Equatable {
+    /// Where the percentages go. Next to a screen edge both go to the other side, one above the other.
+    enum Side { case both, left, right }
+
+    static let wing = CGSize(width: 48, height: 28)
+    static let gap: CGFloat = 4
+    static let hostLine: CGFloat = 22
+    static let cornerRadius: CGFloat = 10
+
+    /// How far the window reaches past the panel on one side.
+    static var reach: CGFloat { wing.width + gap }
+
+    static func hostHeight(live: Bool) -> CGFloat { live ? hostLine : 2 * hostLine }
+
+    let side: Side
+    let scale: CGFloat
+    let size: CGSize
+    let panel: CGRect
+    let cpu: CGRect?
+    let ram: CGRect?
+    /// The host's name, with the status under it while there is no reading.
+    let host: CGRect?
+
+    init(widget: Module, live: Bool, side: Side, hostAbove: Bool, scale: CGFloat) {
+        self.side = side
+        self.scale = scale
+        let bars = CompactLayout.size
+        let left = live && side != .right ? Self.reach : 0
+        let right = live && side != .left ? Self.reach : 0
+        let below = widget == .remote ? Self.hostHeight(live: live) : 0
+        let top = widget == .remote && hostAbove ? below + Self.gap : 0
+        let panel = CGRect(x: left, y: top, width: bars.width, height: bars.height)
+        self.panel = panel
+        size = CGSize(width: left + bars.width + right,
+                      height: bars.height + (widget == .remote ? below + Self.gap : 0))
+        host = widget == .remote
+            ? CGRect(x: panel.minX, y: hostAbove ? 0 : panel.maxY + Self.gap, width: bars.width, height: below)
+            : nil
+
+        guard live else {
+            cpu = nil
+            ram = nil
+            return
+        }
+        let middle = panel.minY + CompactLayout.barTop + CompactLayout.barHeight / 2
+        func rect(x: CGFloat, y: CGFloat) -> CGRect { CGRect(origin: CGPoint(x: x, y: y), size: Self.wing) }
+        let after = panel.maxX + Self.gap
+        if side == .both {
+            cpu = rect(x: 0, y: middle - Self.wing.height / 2)
+            ram = rect(x: after, y: middle - Self.wing.height / 2)
+        } else {
+            let x = side == .left ? 0 : after
+            cpu = rect(x: x, y: middle - Self.wing.height - Self.gap / 2)
+            ram = rect(x: x, y: middle + Self.gap / 2)
+        }
+    }
+
+    var parts: [CGRect] { [panel, cpu, ram, host].compactMap { $0 } }
+}
+
+/// The readings around a hovered minimized widget, sliding out from under it.
+struct WingsView: View {
+    let layout: WingLayout
+
+    @EnvironmentObject private var sampler: SystemSampler
+    @EnvironmentObject private var remote: RemoteSampler
+    @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var window: WindowState
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.widgetScale) private var widgetScale
+
+    private var ink: Ink { .current(glass: settings.glass, scheme: scheme) }
+    private var textSize: CGFloat { legibleSize(12, scale: widgetScale, cap: 17) }
+    /// The host's name and status are only in the remote's layout.
+    private var isRemote: Bool { layout.host != nil }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Color.clear
+            if let rect = layout.cpu {
+                reading("CPU", isRemote ? remote.cpu : sampler.cpu, in: rect)
+            }
+            if let rect = layout.ram {
+                reading("RAM", isRemote ? remote.ram : sampler.ram, in: rect)
+            }
+            if let rect = layout.host {
+                VStack(spacing: 0) {
+                    Text(settings.remoteHost ?? "")
+                        .truncationMode(.middle)
+                        .frame(height: WingLayout.hostLine)
+                    if rect.height > WingLayout.hostLine {
+                        Text(remote.state.text)
+                            .foregroundColor(ink.soft)
+                            .frame(height: WingLayout.hostLine)
+                    }
+                }
+                .font(.system(size: textSize * 0.9, weight: .bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .foregroundColor(ink.strong)
+                .padding(.horizontal, 4)
+                .modifier(Wing(rect: rect))
+                .reveal(window.isHovering, from: CGSize(width: 0, height: rect.minY > layout.panel.minY ? -12 : 12))
+                .offset(x: rect.minX, y: rect.minY)
+            }
+        }
+        .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
+    }
+
+    private func reading(_ label: String, _ value: Double, in rect: CGRect) -> some View {
+        let percent = Int((min(1, max(0, value)) * 100).rounded())
+        return Text("\(percent)%")
+            .font(.system(size: textSize, weight: .bold))
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .foregroundColor(ink.strong)
             .padding(.horizontal, 3)
-            .padding(.vertical, 1)
-            .background(Capsule().fill(Color.black.opacity(0.75)))
+            .modifier(Wing(rect: rect))
+            .reveal(window.isHovering, from: CGSize(width: rect.minX < layout.panel.minX ? 16 : -16, height: 0))
+            .offset(x: rect.minX, y: rect.minY)
+            .accessibilityLabel("\(label) \(percent) percent")
+    }
+
+    /// The same panel as the widget's, small.
+    private struct Wing: ViewModifier {
+        let rect: CGRect
+
+        func body(content: Content) -> some View {
+            content
+                .frame(width: rect.width, height: rect.height)
+                .background(PanelBackground(cornerRadius: WingLayout.cornerRadius))
+        }
     }
 }

@@ -5,9 +5,9 @@ import Testing
 
 @MainActor
 struct MiniLayoutTests {
-    @Test(arguments: Module.allCases, [0.25, 0.4, 1.0, 3.0])
-    func theTwoButtonsFitInsideTheSmallShape(widget: Module, scale: Double) {
-        let size = CompactLayout.size(for: widget)
+    @Test(arguments: [0.25, 0.4, 1.0, 3.0])
+    func theTwoButtonsFitInsideTheSmallShape(scale: Double) {
+        let size = CompactLayout.size
         let corner = CompactLayout.cornerRadius
         let frames = CompactLayout.buttonFrames(scale: scale)
         #expect(frames.count == 2)
@@ -16,20 +16,16 @@ struct MiniLayoutTests {
             let dy = max(0, corner - frame.midY, frame.midY - (size.height - corner))
             #expect(hypot(dx, dy) + frame.width / 2 <= corner)
             #expect(CGRect(origin: .zero, size: size).contains(frame))
-            #expect(frame.maxY <= CompactLayout.valueTop)   // clear of the percentages
         }
         #expect(!frames[0].intersects(frames[1]))
     }
 
-    /// No room is kept for what only shows on hover: the bars start at the top.
-    @Test(arguments: Module.allCases)
-    func theBarsFillThePanel(widget: Module) {
+    /// No room is kept for what only shows on hover: bars and labels fill the panel.
+    @Test func theBarsFillThePanel() {
         let rows = CompactLayout.barHeight + CompactLayout.labelGap + CompactLayout.labelHeight
-            + (widget == .remote ? CompactLayout.hostHeight : 0)
-        let margin = CompactLayout.size(for: widget).height - rows
+        let below = CompactLayout.size.height - CompactLayout.barTop - rows
         #expect(CompactLayout.barTop <= 12)
-        #expect(margin - CompactLayout.barTop >= 6 && margin - CompactLayout.barTop <= 10)
-        #expect(CompactLayout.valueTop + CompactLayout.valueHeight < CompactLayout.barTop + CompactLayout.barHeight)
+        #expect(below >= 6 && below <= 10)
     }
 
     @Test func aBarLightsFromTheBottomInProportion() {
@@ -117,9 +113,9 @@ struct MiniWindowTests {
         panel.setTray(open: true)
         #expect(panel.frame.height == WidgetLayout.height(trayOpen: true))
         panel.setCompact(true)
-        #expect(panel.frame.size == CompactLayout.size(for: .local))
+        #expect(panel.frame.size == CompactLayout.size)
         panel.setTray(open: true)
-        #expect(panel.frame.size == CompactLayout.size(for: .local))
+        #expect(panel.frame.size == CompactLayout.size)
     }
 }
 
@@ -130,6 +126,9 @@ struct MiniRenderTests {
         let settings = freshSettings(remote: "box")
         settings.setCompact(widget, compact)
         let panel = FloatingPanel(widget: widget, scale: 1, compact: compact)
+        panel.isMouseDown = { false }
+        let visible = NSScreen.main?.visibleFrame ?? .zero
+        panel.setFrameOrigin(NSPoint(x: visible.minX + 200, y: visible.minY + 100))
         let host = NSHostingView(rootView: ScaledMeter(widget: widget)
             .environmentObject(settings)
             .environmentObject(SystemSampler())
@@ -153,10 +152,11 @@ struct MiniRenderTests {
 
     /// Whether the close button's red is there, a little off its middle to miss the white cross.
     private func showsCross(_ image: NSBitmapImageRep, panel: FloatingPanel, compact: Bool) -> Bool {
-        let width = compact ? CompactLayout.width : WidgetLayout.widget.width
+        let wings = panel.state.wings
+        let width = compact ? wings?.size.width ?? CompactLayout.width : WidgetLayout.widget.width
         let d = HoverControlLayout.diameter(scale: 1)
         let frame = compact
-            ? CompactLayout.buttonFrames(scale: 1)[1]
+            ? CompactLayout.buttonFrames(scale: 1)[1].offsetBy(dx: wings?.panel.minX ?? 0, dy: wings?.panel.minY ?? 0)
             : CGRect(x: width - HoverControlLayout.trailingInset - d, y: HoverControlLayout.topInset,
                      width: d, height: d)
         let perPoint = Double(image.pixelsWide) / width

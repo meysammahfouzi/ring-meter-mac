@@ -18,9 +18,11 @@ In `Sources/RingMeter/Reveal.swift`, applied with `.reveal(shown, order:, from:)
 | --- | --- |
 | Corner buttons of a full widget | cross 0, minimize 1 |
 | Expand and close on a minimized widget | expand 0, close 1 |
-| Percentages (or status) on a minimized widget | 0 |
+| CPU and RAM wings of a minimized widget | 0, sliding 16 pt out from the panel |
+| Host name (and status) of a minimized remote widget | 0, sliding 12 pt out from the panel |
 
-Percentages and buttons lie over the bars. The host's name under a minimized remote widget appears without animation.
+The wings sit in space the window adds on hover. It is removed as soon as the pointer leaves, so they
+disappear at once, without the leaving animation.
 
 **Reduce Motion** (macOS setting): no growing or sliding, only the fade.
 

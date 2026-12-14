@@ -70,7 +70,7 @@ struct ScaledMeter: View {
     private var trayOpen: Bool { widget == .local && monitor.isOpen && !compact }
 
     private var baseSize: CGSize {
-        compact ? CompactLayout.size(for: widget)
+        compact ? window.wings?.size ?? CompactLayout.size
             : CGSize(width: WidgetLayout.widget.width, height: WidgetLayout.height(trayOpen: trayOpen))
     }
     private let sizes: [Double] = [0.3, 0.4, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
@@ -80,7 +80,13 @@ struct ScaledMeter: View {
             let scale = max(geo.size.width / baseSize.width, 0.01)
             VStack(spacing: WidgetLayout.trayGap) {
                 if compact {
-                    CompactView(widget: widget)
+                    ZStack(alignment: .topLeading) {
+                        if let wings = window.wings {
+                            WingsView(layout: wings)
+                        }
+                        CompactView(widget: widget)
+                            .offset(x: window.wings?.panel.minX ?? 0, y: window.wings?.panel.minY ?? 0)
+                    }
                 } else {
                     MeterView(host: widget == .remote ? settings.remoteHost ?? "" : nil)
                         .frame(width: WidgetLayout.widget.width, height: WidgetLayout.widget.height)
