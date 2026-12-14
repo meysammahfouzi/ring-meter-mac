@@ -45,46 +45,33 @@ struct Ink {
     }
 }
 
-/// Sizes at 100%. The drop-down panel sits under the widget when it is open.
+/// Sizes at 100%. The drop-down panels sit under this Mac's widget when they are open.
 enum WidgetLayout {
     static let widget = CGSize(width: 338, height: 176)
     static let trayGap: CGFloat = 8
     /// Height of each of the two drop-down panels (CPU, then RAM).
     static let trayHeight: CGFloat = 120
 
-    /// Heights of the stacked panels, top to bottom: this Mac's widget, its two drop-down
-    /// panels (when open), then the remote machine's widget.
-    static func rows(local: Bool, remote: Bool, tray: Bool) -> [CGFloat] {
-        var rows: [CGFloat] = []
-        if local {
-            rows.append(widget.height)
-            if tray { rows += [trayHeight, trayHeight] }
-        }
-        if remote { rows.append(widget.height) }
-        return rows
-    }
-
-    /// Total height at 100% of the stack above, with a gap between panels.
-    static func stackHeight(local: Bool, remote: Bool, tray: Bool) -> CGFloat {
-        let rows = rows(local: local, remote: remote, tray: tray)
-        return rows.reduce(0, +) + CGFloat(max(0, rows.count - 1)) * trayGap
+    /// Height of a full widget's window, with or without the drop-down panels.
+    static func height(trayOpen: Bool) -> CGFloat {
+        widget.height + (trayOpen ? 2 * (trayGap + trayHeight) : 0)
     }
 }
 
-/// Scales the whole widget to fit the window and provides the right-click menu.
+/// Scales one widget to fit its window and provides the right-click menu.
 struct ScaledMeter: View {
+    let widget: Module
+
     @EnvironmentObject var settings: AppSettings
     @EnvironmentObject var monitor: ProcessMonitor
+    @EnvironmentObject private var window: WindowState
 
-    private var trayOpen: Bool { monitor.isOpen && settings.showLocal }
+    private var compact: Bool { settings.compact.contains(widget) }
+    private var trayOpen: Bool { widget == .local && monitor.isOpen && !compact }
 
     private var baseSize: CGSize {
-        CGSize(
-            width: WidgetLayout.widget.width,
-            height: WidgetLayout.stackHeight(
-                local: settings.showLocal, remote: settings.remoteHost != nil, tray: trayOpen
-            )
-        )
+        compact ? window.wings?.size ?? CompactLayout.size
+            : CGSize(width: WidgetLayout.widget.width, height: WidgetLayout.height(trayOpen: trayOpen))
     }
     private let sizes: [Double] = [0.3, 0.4, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
 
@@ -92,32 +79,34 @@ struct ScaledMeter: View {
         GeometryReader { geo in
             let scale = max(geo.size.width / baseSize.width, 0.01)
             VStack(spacing: WidgetLayout.trayGap) {
-                if settings.showLocal {
-                    MeterView(host: nil)
+                if compact {
+                    ZStack(alignment: .topLeading) {
+                        if let wings = window.wings {
+                            WingsView(layout: wings)
+                        }
+                        CompactView(widget: widget)
+                            .offset(x: window.wings?.panel.minX ?? 0, y: window.wings?.panel.minY ?? 0)
+                    }
+                } else {
+                    MeterView(host: widget == .remote ? settings.remoteHost ?? "" : nil)
                         .frame(width: WidgetLayout.widget.width, height: WidgetLayout.widget.height)
+                        .overlay(alignment: .topTrailing) { HoverControls(widget: widget) }
                     if trayOpen {
                         ProcessTray().transition(.identity)
                     }
-                }
-                if let host = settings.remoteHost {
-                    MeterView(host: host)
-                        .frame(width: WidgetLayout.widget.width, height: WidgetLayout.widget.height)
                 }
             }
                 .frame(width: baseSize.width, height: baseSize.height, alignment: .top)
                 .environment(\.widgetScale, scale)
                 .scaleEffect(scale, anchor: .topLeading)
                 .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
-                .transaction { $0.animation = nil }   // the window resizes; no SwiftUI fade on top of it
                 .contextMenu {
                     Menu("Size") {
                         ForEach(sizes, id: \.self) { size in
                             // A Toggle shows the native checkmark next to the current size.
                             Toggle("\(Int(size * 100))%", isOn: Binding(
                                 get: { abs(Double(scale) - size) < 0.02 },
-                                set: { _ in
-                                    NSApp.windows.compactMap { $0 as? FloatingPanel }.first?.setScale(CGFloat(size))
-                                }
+                                set: { _ in window.onPickSize?(CGFloat(size)) }
                             ))
                         }
                     }
@@ -182,6 +171,20 @@ struct MeterView: View {
     }
 }
 
+extension RemoteSampler.State {
+    /// Shown in place of a reading that isn't there.
+    var text: String {
+        switch self {
+        case .noHost:      return "NO HOST"
+        case .connecting:  return "CONNECTING"
+        case .live:        return ""
+        case .unreachable: return "OFFLINE"
+        case .authFailed:  return "AUTH FAILED"
+        case .timedOut:    return "TIMED OUT"
+        }
+    }
+}
+
 /// Lit-segment color by load: blue below 70%, amber from 70%, red from 90%.
 enum LoadTone {
     case normal, warm, hot
@@ -224,17 +227,6 @@ struct RingGauge: View {
 
     private var live: Bool { status == .live }
 
-    private var statusText: String {
-        switch status {
-        case .noHost:      return "NO HOST"
-        case .connecting:  return "CONNECTING"
-        case .live:        return ""
-        case .unreachable: return "OFFLINE"
-        case .authFailed:  return "AUTH FAILED"
-        case .timedOut:    return "TIMED OUT"
-        }
-    }
-
     private var tone: LoadTone {
         switch status {
         case .live: return LoadTone(value: value)
@@ -268,7 +260,7 @@ struct RingGauge: View {
                     .monospacedDigit()
                     .foregroundColor(Color(hex: 0xE8F1FB))
             } else {
-                Text(statusText)
+                Text(status.text)
                     .font(.system(size: 13, weight: .bold))
                     .tracking(0.8)
                     .multilineTextAlignment(.center)
@@ -287,7 +279,7 @@ struct RingGauge: View {
         }
         .frame(width: wellSize, height: wellSize)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(live ? "\(label) \(Int((value * 100).rounded())) percent" : "\(label) \(statusText)")
+        .accessibilityLabel(live ? "\(label) \(Int((value * 100).rounded())) percent" : "\(label) \(status.text)")
     }
 
     private var well: some View {
@@ -357,7 +349,9 @@ struct SegmentPill: View {
 /// a faint diagonal streak of light and a little shade along the bottom.
 /// Drawn behind the rings, so it never washes them out.
 struct GlassSheen: View {
-    private let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+    var cornerRadius: CGFloat = 24
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: cornerRadius, style: .continuous) }
 
     var body: some View {
         ZStack {
@@ -388,8 +382,10 @@ struct GlassSheen: View {
 
 /// The rounded panel look (solid or glass) shared by the widget and the drop-down panel.
 struct PanelBackground: View {
+    var cornerRadius: CGFloat = 24
     @EnvironmentObject var settings: AppSettings
-    private let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: cornerRadius, style: .continuous) }
 
     var body: some View {
         ZStack {
@@ -400,7 +396,7 @@ struct PanelBackground: View {
                 startPoint: .top, endPoint: .bottom
             ))
             if settings.glass {
-                GlassSheen()
+                GlassSheen(cornerRadius: cornerRadius)
             }
             shape.stroke(settings.glass ? Color.clear : Color(hex: 0x2A2A2A), lineWidth: 1)
             if settings.glass {
