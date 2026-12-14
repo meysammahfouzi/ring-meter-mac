@@ -54,7 +54,9 @@ struct MiniWindowTests {
     @Test(arguments: [0.4, 1.0, 2.0])
     func theSmallFormHasItsOwnSizeAndStaysAtTheTopRight(scale: Double) {
         let panel = FloatingPanel(widget: .local, scale: scale, compact: false)
-        panel.setFrameOrigin(NSPoint(x: 400, y: 300))
+        // Inside whatever screen there is (CI's is small), so nothing gets nudged back onto it.
+        let visible = NSScreen.main?.visibleFrame ?? .zero
+        panel.setFrameOrigin(NSPoint(x: visible.minX + 20, y: visible.minY + 20))
         let full = panel.frame
         panel.setCompact(true)
         #expect(panel.frame.size == CompactLayout.size)
@@ -118,7 +120,9 @@ struct MiniRenderTests {
             .environmentObject(SystemSampler())
             .environmentObject(ProcessMonitor())
             .environmentObject(RemoteSampler())
-            .environmentObject(panel.state))
+            .environmentObject(panel.state)
+            // No animation: CI's virtual display may never advance one.
+            .transaction { $0.animation = nil })
         host.sizingOptions = []
         panel.install(content: host)
         panel.alphaValue = 0.01   // on screen, so it draws as it does for real
